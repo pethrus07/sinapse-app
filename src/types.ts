@@ -343,3 +343,8 @@ export interface Aion {
   chaves: { brapi: boolean; coingecko: boolean };
   erros: { arquivo: string; erro: string }[];
 }
+
+// ---- Quadros de planejamento: lousa livre (99-MOCS/quadros/<id>.md + <id>.excalidraw) ----
+export interface QuadroInfo {
+  id: string; rel: string; titulo: string; status: string; criado: string; periodo: string; temCena: boolean;
+}

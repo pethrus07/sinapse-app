@@ -20,6 +20,7 @@ import { readdirSync } from 'node:fs';
 import { gravarMes as gravarMesRazao, hashId, pareceSensivel } from './financas/nucleo.mjs';
 import { criterioDaTransacao, hojeSP } from './financas/pluggy.mjs';
 import { gravarAion } from './aion/escrita.mjs';
+import { criarQuadro, gravarCena, lerCena, listarQuadros } from './quadros/quadros.mjs';
 
 // Pasta local da Métis (fora do git): regras e bruto do banco. O endpoint de classificar lê o
 // bruto só para montar a regra "lembrar para os próximos"; nada dele volta para o app ou o vault.
@@ -407,6 +408,30 @@ export function vaultApi() {
             res.setHeader('content-type', 'text/html; charset=utf-8');
             res.setHeader('cache-control', 'no-store');
             return res.end(readFileSync(arq));
+          }
+
+          // ---- Quadros de planejamento: lousa livre (99-MOCS/quadros/<id>.md + <id>.excalidraw) ----
+          // GET /api/quadros (lista) · GET /api/quadro-cena?id= (desenho + versao)
+          // POST /api/quadro-cena?id= { elements, appState, files, versao } · POST /api/quadro { titulo, base? }
+          if (url === '/api/quadros' && req.method === 'GET') {
+            return sendJson(res, { quadros: listarQuadros(VAULT) });
+          }
+          if (url === '/api/quadro-cena' || url === '/api/quadro') {
+            try {
+              if (url === '/api/quadro' && req.method === 'POST') {
+                const p = JSON.parse((await readBody(req)) || '{}');
+                return sendJson(res, { ok: true, ...criarQuadro(VAULT, p.titulo, p.base || null, hojeSP()) });
+              }
+              const id = new URL(req.url, 'http://x').searchParams.get('id') || '';
+              if (req.method === 'GET') return sendJson(res, lerCena(VAULT, id));
+              if (req.method === 'POST') {
+                const p = JSON.parse((await readBody(req)) || '{}');
+                return sendJson(res, { ok: true, ...gravarCena(VAULT, id, p, p.versao) });
+              }
+            } catch (e) {
+              if (e && e.code) return sendJson(res, { error: e.message }, e.code);
+              throw e;
+            }
           }
 
           // ---- /api/aion: { acao: 'observacao' | 'regra' | 'metas' | 'estudo', ... } ----

@@ -12,7 +12,7 @@ const Excalidraw = lazy(() => import('@excalidraw/excalidraw').then((m) => ({ de
 // Texto do editor: a Helvetica do Excalidraw 0.17 vira Plus Jakarta Sans, como no SVG. O resto do app
 // não usa Helvetica (a pilha de --font acha a fonte do sistema antes).
 let fonteDoTexto: Promise<void> | null = null;
-function carregarFonteDoTexto() {
+export function carregarFonteDoTexto() {
   fonteDoTexto ??= new FontFace('Helvetica', "url(./fontes-diagrama/corpo.woff2)")
     .load()
     .then((f) => void document.fonts.add(f))

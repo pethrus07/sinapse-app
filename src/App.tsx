@@ -24,6 +24,7 @@ import { AgendaView } from './components/AgendaView';
 import { FinanceiroView } from './components/FinanceiroView';
 import { AionView } from './components/AionView';
 import { NoteEditor } from './components/NoteEditor';
+import { PlanejamentoView } from './components/PlanejamentoView';
 import { acaoFinanceiro, salvarAion, buscarIndice, buscarVersao, classificarFinanceiro, criarDaily, lancarFinanceiro, pontualFinanceiro, naturezaFinanceiro, salvarOrcamento, setProgress } from './lib/api';
 import { corpoDaDaily, normalizar } from './lib/agenda';
 import { normalizarFin } from './lib/financeiro';
@@ -41,7 +42,8 @@ function go(path: string) {
 
 type Route =
   | { type: 'graph' | 'search' | 'roadmap' | 'frentes' | 'projetos' | 'clientes' | 'panorama' | 'arvore' | 'skills' | 'nova' | 'agenda' | 'financeiro' | 'aion' }
-  | { type: 'note' | 'area'; arg: string };
+  | { type: 'note' | 'area'; arg: string }
+  | { type: 'planejamento'; arg?: string };
 
 function useRoute(): Route {
   const [hash, setHash] = useState(() => window.location.hash);
@@ -53,6 +55,7 @@ function useRoute(): Route {
   const m = hash.replace(/^#\/?/, '');
   if (m.startsWith('note/')) return { type: 'note', arg: decodeURIComponent(m.slice(5).split('?')[0]) };
   if (m.startsWith('area/')) return { type: 'area', arg: decodeURIComponent(m.slice(5)) };
+  if (m.startsWith('planejamento')) return { type: 'planejamento', arg: decodeURIComponent(m.slice('planejamento/'.length).split('?')[0]) || undefined };
   if (m.startsWith('search')) return { type: 'search' };
   if (m.startsWith('grafo')) return { type: 'graph' };
   if (m.startsWith('frentes')) return { type: 'frentes' };
@@ -296,6 +299,8 @@ export default function App() {
     );
   } else if (route.type === 'aion') {
     main = <AionView aion={aion} financeiro={financeiro} onSalvar={handleAion} onOpen={(id) => go('/note/' + encodeURIComponent(id))} />;
+  } else if (route.type === 'planejamento') {
+    main = <PlanejamentoView id={route.arg} onIr={(id) => go('/planejamento/' + encodeURIComponent(id))} />;
   } else if (route.type === 'skills') {
     main = <SkillTreeView notes={notes} onOpen={(id) => go('/note/' + encodeURIComponent(id))} />;
   } else if (route.type === 'graph') {
@@ -338,6 +343,9 @@ export default function App() {
           </a>
           <a className={'nav-item' + (route.type === 'agenda' ? ' active' : '')} href="#/agenda">
             <span className="nav-text">🗓️ Agenda</span>
+          </a>
+          <a className={'nav-item' + (route.type === 'planejamento' ? ' active' : '')} href="#/planejamento">
+            <span className="nav-text">🧩 Planejamento</span>
           </a>
           <a className={'nav-item' + (route.type === 'financeiro' ? ' active' : '')} href="#/financeiro">
             <span className="nav-text">💰 Métis</span>

@@ -104,6 +104,17 @@ VAULT_PATH=/caminho npm run dev   # README.md:39 — vault em outro lugar
   `scripts/lembretes/avisar-uma-vez.mjs <id>` e agendado por `instalar-aviso.ps1 -Aviso <id>` (tarefa
   `Sinapse-Aviso-<id>`, dispara uma vez, recupera se a máquina estava desligada, some em 7 dias). O
   compromisso entra também no bloco `datas` da AGENDA, com a mesma hora.
+- **Planejamento / quadros** (29/11/2026, `#/planejamento`): lousa livre no estilo Miro (pedido do Pedro: "criar
+  novos quadros, organizar por elementos, bem Miro, Canva mesmo"). Editor = o mesmo Excalidraw 0.17 da aba Desenho
+  (`PlanejamentoView.tsx`, sem modo "ver": abre editável). Cada quadro = `99-MOCS/quadros/<id>.md` (nota: título, status,
+  período) + `<id>.excalidraw` (cena). Servidor em `scripts/quadros/quadros.mjs` (lista, ler, gravar com `versao` = hash
+  do arquivo → 409 se mudou fora do app, criar em branco ou duplicando); endpoints `GET /api/quadros`,
+  `GET|POST /api/quadro-cena?id=`, `POST /api/quadro`. Grava sozinho 1,2 s após a última mudança do Pedro (o Excalidraw
+  "assentando" ao abrir não conta: `mexeu`). Os quadros de partida vêm de `scripts/quadros/gerar-quadros-iniciais.mjs`,
+  que NUNCA sobrescreve quadro existente e lê o CONTEÚDO do vault (`99-MOCS/quadros/partida/quadros-de-partida.json`):
+  **o repo é público, o conteúdo dos quadros do Pedro (clientes, renda, planos) nunca entra aqui** (a 1ª versão do
+  gerador trazia o quadro no código e o push foi barrado em 29/11). Teste: `quadros.test.mjs`. Nota-índice no vault:
+  `99-MOCS/QUADROS.md` (não pode ficar dentro de `quadros/`, senão vira quadro na lista).
 - `e2e/tests/frentes.spec.ts` escreve numa **cópia temporária** do vault: sobe um Vite próprio na
   porta 5174 com `VAULT_PATH` (a cópia), `INDEX_OUT` (índice fora de `src/data`) e `PROJETOS_PATH`
   (as pastas reais, só leitura do git), e no fim confere que o `git status` do vault real não mudou.

@@ -106,3 +106,21 @@ export function buscarIndice() {
 export function buscarVersao(): Promise<{ versao: number }> {
   return get('/api/versao') as Promise<{ versao: number }>;
 }
+
+/** Quadros de planejamento (lousa livre): lista, desenho e gravação. */
+export function lerQuadros(): Promise<{ quadros: import('../types').QuadroInfo[] }> {
+  return get('/api/quadros') as Promise<{ quadros: import('../types').QuadroInfo[] }>;
+}
+
+export function lerCenaQuadro(id: string): Promise<{ cena: any; versao: string }> {
+  return get('/api/quadro-cena?id=' + encodeURIComponent(id)) as Promise<{ cena: any; versao: string }>;
+}
+
+/** Grava o desenho; `versao` é a lida: se o arquivo mudou no disco, o servidor responde 409. */
+export function salvarCenaQuadro(id: string, cena: { elements: readonly unknown[]; appState?: unknown; files?: unknown }, versao: string | null) {
+  return post('/api/quadro-cena?id=' + encodeURIComponent(id), { ...cena, versao }) as Promise<{ versao: string }>;
+}
+
+export function novoQuadro(titulo: string, base?: string) {
+  return post('/api/quadro', { titulo, base }) as Promise<{ id: string }>;
+}
