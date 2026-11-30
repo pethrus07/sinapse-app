@@ -32,8 +32,17 @@ test('grava a cena, tira apagados e trava pela versão lida', () => {
   const r = gravarCena(v, 'quadro-a', { elements: [EL('r1'), { ...EL('r2'), isDeleted: true }, EL('r3')] }, versao);
   const salvo = JSON.parse(readFileSync(join(v, PASTA_QUADROS, 'quadro-a.excalidraw'), 'utf8'));
   assert.deepEqual(salvo.elements.map((e) => e.id), ['r1', 'r3']);
-  assert.throws(() => gravarCena(v, 'quadro-a', { elements: [] }, versao), (e) => e.code === 409);
-  assert.doesNotThrow(() => gravarCena(v, 'quadro-a', { elements: [] }, r.versao));
+  assert.throws(() => gravarCena(v, 'quadro-a', { elements: [EL('r9')] }, versao), (e) => e.code === 409);
+  assert.doesNotThrow(() => gravarCena(v, 'quadro-a', { elements: [EL('r9')] }, r.versao));
+});
+
+test('nunca grava quadro vazio por cima de quadro com conteúdo, salvo pedido explícito', () => {
+  const v = vault();
+  const { versao } = lerCena(v, 'quadro-a');
+  assert.throws(() => gravarCena(v, 'quadro-a', { elements: [] }, versao), (e) => e.code === 409 && /vazio/.test(e.message));
+  assert.throws(() => gravarCena(v, 'quadro-a', { elements: [{ ...EL('r1'), isDeleted: true }] }, versao), /vazio/);
+  assert.equal(lerCena(v, 'quadro-a').cena.elements.length, 1);
+  assert.doesNotThrow(() => gravarCena(v, 'quadro-a', { elements: [], apagarTudo: true }, versao));
 });
 
 test('recusa cena inválida, id que escapa da pasta e quadro inexistente', () => {

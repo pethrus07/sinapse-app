@@ -31,6 +31,13 @@ function Lousa({ q, onEstado }: { q: QuadroInfo; onEstado: (e: Estado, msg?: str
   const mexeu = useRef(false);
   const timer = useRef<number | undefined>(undefined);
   const pendente = useRef(false);
+  // 30/11/2026: o cronômetro da gravação sobrevivia à troca de quadro e lia a lousa já desmontada
+  // (0 elementos), gravando o quadro VAZIO por cima. Agora: só se grava o que o onChange entregou
+  // enquanto a lousa estava viva (`ultimos`), o cronômetro morre junto com a lousa, e quadro que
+  // abriu com conteúdo nunca é gravado vazio (o servidor também recusa).
+  const viva = useRef(true);
+  const ultimos = useRef<{ elements: readonly any[]; fundo?: string; files?: any } | null>(null);
+  const abriuCom = useRef(0);
 
   useEffect(() => {
     let vivo = true;
@@ -38,6 +45,7 @@ function Lousa({ q, onEstado }: { q: QuadroInfo; onEstado: (e: Estado, msg?: str
       .then(([r]) => {
         if (!vivo) return;
         versao.current = r.versao;
+        abriuCom.current = (r.cena?.elements || []).filter((e: any) => !e.isDeleted).length;
         setCena(r.cena);
         onEstado('salvo');
       })
@@ -48,27 +56,36 @@ function Lousa({ q, onEstado }: { q: QuadroInfo; onEstado: (e: Estado, msg?: str
   }, [q.id]);
 
   const gravar = useCallback(async () => {
-    if (!api.current) return;
     window.clearTimeout(timer.current);
+    const u = ultimos.current;
+    if (!u || !pendente.current) return;
     pendente.current = false;
+    const vivos = u.elements.filter((e: any) => !e.isDeleted);
+    if (!vivos.length && abriuCom.current > 0) {
+      onEstado('erro', 'o quadro ficou vazio; não gravei por segurança (recarregue a página)');
+      return;
+    }
     onEstado('salvando');
     try {
-      const elements = api.current.getSceneElements();
-      const r = await salvarCenaQuadro(
-        q.id,
-        { elements, appState: { viewBackgroundColor: api.current.getAppState().viewBackgroundColor }, files: api.current.getFiles() },
-        versao.current,
-      );
+      const r = await salvarCenaQuadro(q.id, { elements: u.elements, appState: { viewBackgroundColor: u.fundo || '#ffffff' }, files: u.files || {} }, versao.current);
       versao.current = r.versao;
-      base.current = assinatura(elements);
-      onEstado('salvo');
+      base.current = assinatura(u.elements);
+      abriuCom.current = vivos.length;
+      if (viva.current) onEstado('salvo');
     } catch (e: any) {
-      onEstado('erro', String(e.message || e));
+      if (viva.current) onEstado('erro', String(e.message || e));
     }
   }, [q.id]);
 
-  // trocar de quadro ou sair da tela com mudança pendente: grava antes
-  useEffect(() => () => { if (pendente.current) void gravar(); }, [gravar]);
+  // sair do quadro: o cronômetro morre e, se havia mudança, grava a última cena VISTA viva
+  useEffect(() => {
+    viva.current = true;
+    return () => {
+      viva.current = false;
+      window.clearTimeout(timer.current);
+      if (pendente.current) void gravar();
+    };
+  }, [gravar]);
 
   if (erro) return <div className="plan-erro">Não abriu o quadro: {erro}</div>;
   if (!cena) return <p className="muted pad">Abrindo o quadro…</p>;
@@ -88,7 +105,9 @@ function Lousa({ q, onEstado }: { q: QuadroInfo; onEstado: (e: Estado, msg?: str
           initialData={{ elements: cena.elements, appState: { ...cena.appState, theme: 'light' }, files: cena.files }}
           theme="light"
           langCode="pt-BR"
-          onChange={(els: readonly any[]) => {
+          onChange={(els: readonly any[], appState: any, files: any) => {
+            if (!viva.current) return; // a lousa desmontando também chama onChange, com a cena vazia
+            ultimos.current = { elements: els, fundo: appState?.viewBackgroundColor, files };
             const a = assinatura(els);
             if (!base.current || !mexeu.current) {
               base.current = a;

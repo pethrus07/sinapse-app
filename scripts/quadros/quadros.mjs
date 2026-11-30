@@ -86,9 +86,18 @@ function cenaDe(p) {
 export function gravarCena(vault, id, p, versao) {
   const f = caminho(vault, id, 'excalidraw');
   if (!existsSync(caminho(vault, id, 'md'))) throw erro('quadro não encontrado', 404);
-  if (versao && existsSync(f) && hash(readFileSync(f, 'utf8')) !== versao)
+  const atual = existsSync(f) ? readFileSync(f, 'utf8') : null;
+  if (versao && atual != null && hash(atual) !== versao)
     throw erro('o quadro mudou fora do app desde que você abriu; recarregue', 409);
   const texto = cenaDe(p);
+  // 30/11/2026: uma lousa desmontada gravou 0 elementos por cima de dois quadros. Quadro com conteúdo
+  // só fica vazio com pedido explícito (`apagarTudo: true`).
+  const vivos = (els) => (Array.isArray(els) ? els.filter((e) => e && !e.isDeleted).length : 0);
+  if (atual != null && !p.apagarTudo && vivos(p.elements) === 0) {
+    let antes = 0;
+    try { antes = vivos(JSON.parse(atual).elements); } catch { /* arquivo quebrado: o lerCena acusa */ }
+    if (antes > 0) throw erro('recusei gravar o quadro vazio por cima de um quadro com conteúdo', 409);
+  }
   writeFileSync(f, texto, 'utf8');
   return { id, versao: hash(texto) };
 }
