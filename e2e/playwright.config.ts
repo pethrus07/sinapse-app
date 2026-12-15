@@ -68,6 +68,10 @@ export default defineConfig({
       SINAPSE_ESTADO: join(TMP, 'estado'), // o "feito" das promessas não vai para ~/.sinapse
       SINAPSE_FINANCAS: join(TMP, 'financas'), // nunca lê o estado real da sincronização do banco
       SINAPSE_AION: join(TMP, 'aion'), // cache de mercado e chaves do Aion: só os falsos
+      // sessão mestra: sessões vivas FALSAS (nunca chama `claude agents`), pool falso e o abrir só simula
+      SINAPSE_MESTRA_AGENTES: join(TMP, 'mestra-agentes.json'),
+      SINAPSE_MESTRA_POOL: join(TMP, 'pool'),
+      SINAPSE_MESTRA_SIMULAR: '1',
       VITE_CACHE_DIR: process.env.VITE_CACHE_DIR || resolve(APP, 'node_modules', '.vite-e2e'),
     },
   },

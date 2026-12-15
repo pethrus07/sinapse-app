@@ -115,6 +115,19 @@ VAULT_PATH=/caminho npm run dev   # README.md:39 — vault em outro lugar
   **o repo é público, o conteúdo dos quadros do Pedro (clientes, renda, planos) nunca entra aqui** (a 1ª versão do
   gerador trazia o quadro no código e o push foi barrado em 29/11). Teste: `quadros.test.mjs`. Nota-índice no vault:
   `99-MOCS/QUADROS.md` (não pode ficar dentro de `quadros/`, senão vira quadro na lista).
+- **Sessão mestra** (15/12/2026, `scripts/mestra/`, aba Sessões em `#/frentes/sessoes`): uma sessão do
+  Claude distribui contexto às sessões donas de cada frente e acompanha o estado delas. Mapa no vault
+  (`99-MOCS/MESTRA.md`, bloco ```mestra: frente, grupo, canal, padrões de título, sessões, `dona`);
+  **nenhuma frente, sessão ou cliente no código** (repo público). `evento.mjs` é entrada de hook
+  (SessionStart/Stop/Notification/SessionEnd, sai 0 sempre) e grava em `~/.sinapse/mestra/eventos.jsonl`
+  (`SINAPSE_ESTADO`); `relatar.mjs` é o relato das skills; `abrir.mjs` monta o URI
+  `vscode://anthropic.claude-code/open?session=…&prompt=…` e chama o `Code.exe --open-url` (conta 2 com
+  `--user-data-dir`), `--simular` só mostra; `estado.mjs` imprime o retrato (lê `claude agents --json`
+  das duas contas). Endpoints `GET /api/mestra` (vivas em cache de 15 s) e `POST /api/mestra/abrir`
+  (`SINAPSE_MESTRA_SIMULAR=1` não chama o VS Code). Teste: `mestra.test.mjs` + `e2e/tests/mestra.spec.ts`
+  (vivas falsas por `SINAPSE_MESTRA_AGENTES`, pool falso por `SINAPSE_MESTRA_POOL`). Armadilha: script
+  importado pelo `vault-api.mjs` não pode ter shebang (`#!`): o Vite embute na config e o esbuild quebra.
+  Os hooks só ligam pelo `manutencao-xps\ligar-hooks-mestra.ps1` (o Pedro roda; fora do git).
 - `e2e/tests/frentes.spec.ts` escreve numa **cópia temporária** do vault: sobe um Vite próprio na
   porta 5174 com `VAULT_PATH` (a cópia), `INDEX_OUT` (índice fora de `src/data`) e `PROJETOS_PATH`
   (as pastas reais, só leitura do git), e no fim confere que o `git status` do vault real não mudou.

@@ -1,7 +1,8 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { Compromisso, Note } from '../types';
 import { marcarCompromisso, trocarVaga } from '../lib/api';
+import { MestraSessoes } from './MestraSessoes';
 import {
   DIAS_ALERTA,
   MAX_VAGAS,
@@ -26,9 +27,42 @@ interface Props {
 // à vista por frente; o resto fica em "Mais N"
 const PROMESSAS_A_VISTA = 2;
 
+type AbaFrentes = 'vagas' | 'sessoes';
+const abaDoHash = (): AbaFrentes => (/^#\/frentes\/sessoes/.test(window.location.hash) ? 'sessoes' : 'vagas');
+
+// #/frentes abre nas vagas; #/frentes/sessoes abre na aba Sessões (a da sessão mestra)
+export function FrentesView(props: Props) {
+  const [aba, setAba] = useState<AbaFrentes>(abaDoHash);
+  useEffect(() => {
+    const ouvir = () => setAba(abaDoHash());
+    window.addEventListener('hashchange', ouvir);
+    return () => window.removeEventListener('hashchange', ouvir);
+  }, []);
+  const abas = (
+    <nav className="mt-abas" role="tablist" aria-label="Páginas de Frentes">
+      {([['vagas', 'Vagas'], ['sessoes', 'Sessões']] as const).map(([k, rotulo]) => (
+        <button key={k} role="tab" aria-selected={aba === k} className={'proj-tab' + (aba === k ? ' active' : '')}
+          onClick={() => { window.location.hash = k === 'vagas' ? '/frentes' : '/frentes/sessoes'; }}>{rotulo}</button>
+      ))}
+    </nav>
+  );
+  if (aba === 'sessoes') {
+    return (
+      <div className="pad-scroll">
+        <div className="fr">
+          <div className="eyebrow-mono">Frentes</div>
+          {abas}
+          <MestraSessoes />
+        </div>
+      </div>
+    );
+  }
+  return <FrentesVagas {...props} abas={abas} />;
+}
+
 // Regra de UI do Pedro: essencial à vista, o resto em "Mais"; um sinal por informação;
 // cartão sem borda (separação por tom); a única cor de alerta é a 4ª vaga.
-export function FrentesView({ notes, compromissos, onOpen, onIndex }: Props) {
+function FrentesVagas({ notes, compromissos, onOpen, onIndex, abas }: Props & { abas: ReactNode }) {
   const g = useMemo(() => separarFrentes(notes), [notes]);
   const [entrando, setEntrando] = useState<Frente | null>(null);
   const [ocupado, setOcupado] = useState(false);
@@ -127,6 +161,7 @@ export function FrentesView({ notes, compromissos, onOpen, onIndex }: Props) {
       <div className="fr">
         <header className="fr-head" ref={topo}>
           <div className="eyebrow-mono">Frentes</div>
+          {abas}
           <h1 className="rm-title">{titulo}</h1>
           <p className="fr-leitura" title="Piso medido pelos commits, em sessões: reunião e conversa não entram.">
             {leitura}

@@ -9,6 +9,8 @@
 // GET/POST /api/desenho?nota=<id> -> lê/grava o desenho Excalidraw (09-DESENHOS/<id>.excalidraw)
 // POST /api/aion      -> Aion (investimentos): lista de observação, minha regra, metas e progresso da
 //                        trilha, cada um num arquivo fixo de 04-NEGOCIO/financeiro (scripts/aion/escrita.mjs)
+// GET  /api/mestra    -> sessão mestra: eventos de 7 dias, sessões vivas, mapa e retrato por frente; POST
+//                        /api/mestra/abrir abre a sessão de uma frente no VS Code (scripts/mestra/)
 // SINAPSE_SO_LEITURA=1 -> nenhuma escrita (todo POST responde 403): para olhar o vault real sem risco
 import { readFileSync, writeFileSync, existsSync, mkdirSync, watch } from 'node:fs';
 import { resolve, join, dirname, basename, relative, isAbsolute } from 'node:path';
@@ -21,6 +23,13 @@ import { gravarMes as gravarMesRazao, hashId, pareceSensivel } from './financas/
 import { criterioDaTransacao, hojeSP } from './financas/pluggy.mjs';
 import { gravarAion } from './aion/escrita.mjs';
 import { criarQuadro, gravarCena, lerCena, listarQuadros } from './quadros/quadros.mjs';
+import { lerMapa as lerMapaMestra, vivasDasContasAsync } from './mestra/nucleo.mjs';
+import { coletar as coletarMestra } from './mestra/estado.mjs';
+import { planoAbrir, executarPlano } from './mestra/abrir.mjs';
+
+// Sessões vivas custam ~0,7 s por conta (`claude agents --json`): guarda 15 s.
+let vivasMestra = { quando: 0, lista: [] };
+let versaoMestra = 0;
 
 // Pasta local da Métis (fora do git): regras e bruto do banco. O endpoint de classificar lê o
 // bruto só para montar a regra "lembrar para os próximos"; nada dele volta para o app ou o vault.
@@ -408,6 +417,42 @@ export function vaultApi() {
             res.setHeader('content-type', 'text/html; charset=utf-8');
             res.setHeader('cache-control', 'no-store');
             return res.end(readFileSync(arq));
+          }
+
+          // ---- Sessão mestra (scripts/mestra/): mapa no vault (99-MOCS/MESTRA.md), eventos em
+          // ~/.sinapse/mestra (SINAPSE_ESTADO), vivas por `claude agents --json` das duas contas.
+          // GET /api/mestra · POST /api/mestra/evento (o hook avisa; só sobe a versão)
+          // POST /api/mestra/abrir { frente, sessao? } -> abre no VS Code (SINAPSE_MESTRA_SIMULAR=1 só simula)
+          if (url === '/api/mestra' && req.method === 'GET') {
+            try {
+              const mapa = lerMapaMestra(VAULT);
+              if (Date.now() - vivasMestra.quando > 15_000) vivasMestra = { quando: Date.now(), lista: await vivasDasContasAsync(mapa) };
+              const r = coletarMestra({ vault: VAULT, vivas: vivasMestra.lista });
+              return sendJson(res, { versao: versaoMestra, ...r });
+            } catch (e) {
+              return sendJson(res, { error: 'MESTRA.md: ' + String((e && e.message) || e) }, 409);
+            }
+          }
+          if (url === '/api/mestra/evento' && req.method === 'POST') {
+            await readBody(req);
+            versaoMestra++;
+            vivasMestra.quando = 0;
+            return sendJson(res, { ok: true, versao: versaoMestra });
+          }
+          if (url === '/api/mestra/abrir' && req.method === 'POST') {
+            const p = JSON.parse((await readBody(req)) || '{}');
+            const frente = String(p.frente || '');
+            const sessao = p.sessao ? String(p.sessao) : '';
+            if (!/^[a-z0-9-]{1,40}$/.test(frente)) return sendJson(res, { error: 'frente inválida' }, 400);
+            if (sessao && !/^[0-9a-f-]{8,36}$/i.test(sessao)) return sendJson(res, { error: 'sessão inválida' }, 400);
+            try {
+              // o prompt não vem do navegador: é o padrão da frente
+              const conta = ['principal', 'conta2'].includes(p.conta) ? p.conta : undefined;
+              const r = executarPlano(planoAbrir({ frente, sessao, conta }, lerMapaMestra(VAULT)));
+              return sendJson(res, { ok: true, ...r });
+            } catch (e) {
+              return sendJson(res, { error: String((e && e.message) || e) }, 400);
+            }
           }
 
           // ---- Quadros de planejamento: lousa livre (99-MOCS/quadros/<id>.md + <id>.excalidraw) ----

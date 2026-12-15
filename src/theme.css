@@ -1359,3 +1359,27 @@ li.ai-alvo-ativo:hover, .ai-ativo.ai-alvo-ativo:hover { background: rgba(255,255
   .aion .ai-alvo-porque { display: inline-flex; align-items: center; min-height: 44px; }
   .aion .mt-barra-val.ai-alvo-porque { display: flex; flex-wrap: wrap; }
 }
+
+/* ===== Frentes › Sessões (sessão mestra) ===== */
+.fr .mt-abas { margin-top: 10px; }
+.ms-nome { cursor: default; }
+.ms-nome:hover { color: var(--ink); }
+.ms-ultimo {
+  margin: 0; color: var(--soft); font-size: 14px; line-height: 1.5;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.ms-sessoes { margin-top: 6px; font-size: 13px; }
+.ms-sessoes summary { cursor: pointer; color: var(--faint); list-style: none; }
+.ms-sessoes summary::-webkit-details-marker { display: none; }
+.ms-sessoes summary::before { content: '▸ '; }
+.ms-sessoes[open] summary::before { content: '▾ '; }
+.ms-sessoes summary:hover { color: var(--soft); }
+.ms-sessoes ul { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.ms-sessao { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; color: var(--soft); }
+@media (max-width: 720px) {
+  /* no celular a linha empilha: nome e quando em cima, o resto embaixo, ação sempre visível */
+  .ms-linha { grid-template-columns: 1fr auto; gap: 4px 16px; }
+  .ms-linha .fr-linha-meta { grid-column: 1; grid-row: 2; }
+  .ms-linha .fr-acao { grid-column: 2; grid-row: 1; opacity: 1; }
+  .ms-linha .fr-linha-extra { grid-column: 1 / -1; margin-top: 4px; }
+}
