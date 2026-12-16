@@ -1700,3 +1700,12 @@ li.ai-alvo-ativo:hover, .ai-ativo.ai-alvo-ativo:hover { background: rgba(255,255
 .mv-perm-ferramenta code { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 13px; color: var(--ink); background: var(--bg); border-radius: 6px; padding: 2px 8px; }
 .mv-perm-dica { margin: 0; font-size: 13px; color: var(--soft); }
 .mv-selo-permissao { color: var(--soft); }
+
+/* Quadro: os pedidos do Pedro à mestra como cartões (16/12/2026). Borda tracejada separa do bloco de sessão. */
+.mv-bloco-pedido { box-shadow: inset 4px 0 0 var(--mv-frente), inset 0 0 0 1px color-mix(in srgb, var(--mv-frente) 45%, transparent); background: color-mix(in srgb, var(--mv-frente) 8%, var(--panel2)); }
+.mv-bloco-pedido .mv-bloco-nome { font-weight: 500; -webkit-line-clamp: 3; }
+.mv-bloco-pedido .mv-selos { grid-column: 1 / span 2; }
+.mv-bloco-resposta { grid-column: 1 / span 2; font-size: 12px; color: var(--soft); line-height: 1.35; }
+.mv-selo-pedido-enviado, .mv-selo-pedido-recebido { color: var(--soft); }
+.mv-selo-pedido-andamento { color: #4CC38A; }
+.mv-selo-pedido-feito { color: var(--soft); }

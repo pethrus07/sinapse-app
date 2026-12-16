@@ -46,6 +46,24 @@ export function pedidosVisiveis(pedidos: PedidoPedro[] | undefined, agora = Date
     .sort((a, b) => Date.parse(b.ts) - Date.parse(a.ts));
 }
 
+/**
+ * Os pedidos do Pedro como cartões do Quadro (pedido do Pedro, 16/12/2026: "os pedidos que faço à mestra devem entrar
+ * na visualização também, no quadro"). Em aberto (enviado, recebido, em andamento) vão para Andando, o mais antigo
+ * primeiro; feitos hoje vão para Parado, o mais recente primeiro. Nada vai para "Esperando você": pedido do Pedro
+ * espera a mestra, não ele.
+ */
+export function pedidosDoQuadro(pedidos: PedidoPedro[] | undefined, agora = Date.now()): { andando: PedidoPedro[]; parado: PedidoPedro[] } {
+  const vis = pedidosVisiveis(pedidos, agora);
+  const quando = (p: PedidoPedro) => Date.parse(p.estadoTs || p.ts) || 0;
+  return {
+    andando: vis.filter((p) => p.estado !== 'feito').sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts)),
+    parado: vis.filter((p) => p.estado === 'feito').sort((a, b) => quando(b) - quando(a)),
+  };
+}
+
+/** Evento que abre a gaveta "Pedir à mestra" de fora dela (o cartão do pedido no Quadro). */
+export const EVENTO_ABRIR_PEDIDOS = 'mestra:abrir-pedidos';
+
 /** Uma linha só, cortada em `n` com "…" (o texto inteiro vai no `title`). */
 export function textoCurto(texto: string, n = 160): string {
   const t = String(texto || '').replace(/\s+/g, ' ').trim();

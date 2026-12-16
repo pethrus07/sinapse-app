@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { PedidoPedro } from './mestra.ts';
 import {
-  ESTADOS_PEDIDO, ROTULO_PEDIDO, etapaDoPedido, horaDoPedido, linkCurto, linkSeguro, mensagemEditada, pedidosVisiveis, textoCurto, validarPedido,
+  ESTADOS_PEDIDO, ROTULO_PEDIDO, etapaDoPedido, horaDoPedido, linkCurto, linkSeguro, mensagemEditada, pedidosDoQuadro, pedidosVisiveis, textoCurto, validarPedido,
 } from './mestraPedidos.ts';
 
 const H = (dia: number, h: number, m = 0) => new Date(2026, 11, dia, h, m, 0, 0).getTime();
@@ -64,4 +64,19 @@ test('validar: vazio, passa de 2000 e link ruim dizem o que fazer', () => {
 test('mensagem editada: ignora fim de linha e espaço nas pontas', () => {
   assert.equal(mensagemEditada('Oi\n\nTudo bem?', 'Oi\r\n\r\nTudo bem?  '), false);
   assert.equal(mensagemEditada('Oi\n\nTudo bem?', 'Oi\n\nTudo ótimo?'), true);
+});
+
+test('quadro: pedidos em aberto em Andando (mais antigo primeiro), feitos de hoje em Parado; feito de ontem some', () => {
+  const ps = [
+    P({ id: 'a', ts: iso(H(16, 10)), estado: 'andamento' }),
+    P({ id: 'b', ts: iso(H(16, 9)), estado: 'enviado' }),
+    P({ id: 'c', ts: iso(H(15, 9)), estado: 'recebido' }),
+    P({ id: 'd', ts: iso(H(16, 8)), estado: 'feito', estadoTs: iso(H(16, 11)) }),
+    P({ id: 'e', ts: iso(H(16, 7)), estado: 'feito', estadoTs: iso(H(16, 12)) }),
+    P({ id: 'f', ts: iso(H(15, 7)), estado: 'feito', estadoTs: iso(H(15, 8)) }),
+  ];
+  const q = pedidosDoQuadro(ps, AGORA);
+  assert.deepEqual(q.andando.map((p) => p.id), ['c', 'b', 'a']);
+  assert.deepEqual(q.parado.map((p) => p.id), ['e', 'd']);
+  assert.deepEqual(pedidosDoQuadro(undefined, AGORA), { andando: [], parado: [] });
 });

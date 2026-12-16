@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { pedirAMestra, type PedidoPedro } from '../lib/mestra';
 import {
+  EVENTO_ABRIR_PEDIDOS,
   LINK_MAX,
   MENSAGEM_LIMITE,
   PEDIDO_MAX,
@@ -47,6 +48,13 @@ export function CaixaPedidos({
   const visiveis = pedidosVisiveis(pedidos);
   const emAberto = visiveis.filter((p) => p.estado !== 'feito').length;
   const nomeDa = (id: string) => frentes.find((f) => f.id === id)?.nome || id;
+
+  // o cartão de um pedido no Quadro abre esta gaveta
+  useEffect(() => {
+    const abrir = () => setAberta(true);
+    window.addEventListener(EVENTO_ABRIR_PEDIDOS, abrir);
+    return () => window.removeEventListener(EVENTO_ABRIR_PEDIDOS, abrir);
+  }, []);
 
   // Esc fecha; ao abrir o cursor já está no campo; ao fechar o foco volta para o botão
   useEffect(() => {

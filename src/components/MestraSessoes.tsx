@@ -43,7 +43,8 @@ import {
   type Coluna,
   type Vista,
 } from '../lib/mestraVistas';
-import { mensagemEditada } from '../lib/mestraPedidos';
+import { EVENTO_ABRIR_PEDIDOS, ROTULO_PEDIDO, horaDoPedido, mensagemEditada, pedidosDoQuadro, textoCurto } from '../lib/mestraPedidos';
+import type { PedidoPedro } from '../lib/mestra';
 import { CaixaPedidos, MensagemDoPedido } from './MestraPedidos';
 
 // Aba "Sessões" de #/frentes: todas as sessões do Claude de uma olhada, em três vistas no mesmo lugar
@@ -201,7 +202,15 @@ export function MestraSessoes() {
         {vista !== 'quadro' && <Legenda linha={vista === 'linha'} />}
       </div>
 
-      {vista === 'quadro' && <Quadro colunas={quadro} cor={cor} onAbrir={(s) => setGaveta({ tipo: 'sessao', id: s })} />}
+      {vista === 'quadro' && (
+        <Quadro
+          colunas={quadro}
+          meus={pedidosDoQuadro(dados.pedidos)}
+          cor={cor}
+          nomeDaFrente={(id) => dados.frentes.find((f) => f.id === id)?.nome || id}
+          onAbrir={(s) => setGaveta({ tipo: 'sessao', id: s })}
+        />
+      )}
       {vista === 'mapa' && <Mapa dados={dados} onAbrir={(f) => setGaveta({ tipo: 'frente', id: f })} />}
       {vista === 'linha' && <Linha dados={dados} cor={cor} onAbrir={(s) => setGaveta({ tipo: 'sessao', id: s })} />}
 
@@ -285,30 +294,77 @@ function IconeEstado({ estado }: { estado: CartaoSessao['estado'] }) {
 
 /* ---------- Quadro ---------- */
 
-function Quadro({ colunas, cor, onAbrir }: { colunas: Record<Coluna, BlocoQuadro[]>; cor: (f: string) => string; onAbrir: (sessao: string) => void }) {
+function Quadro({
+  colunas,
+  meus,
+  cor,
+  nomeDaFrente,
+  onAbrir,
+}: {
+  colunas: Record<Coluna, BlocoQuadro[]>;
+  meus: { andando: PedidoPedro[]; parado: PedidoPedro[] };
+  cor: (f: string) => string;
+  nomeDaFrente: (id: string) => string;
+  onAbrir: (sessao: string) => void;
+}) {
   return (
     <div className="mv-quadro" data-testid="mv-quadro">
-      {COLUNAS.map((c) => (
-        <section key={c} className={`mv-coluna mv-col-${c}`} aria-label={ROTULO_COLUNA[c]} data-testid={`mv-coluna-${c}`}>
-          <h2 className="mv-col-titulo">
-            <span className="mv-leg-ponto" style={{ background: COR_ESTADO[c] }} aria-hidden="true" />
-            {ROTULO_COLUNA[c]}
-            <span className="mv-col-conta">{colunas[c].length}</span>
-          </h2>
-          {colunas[c].length === 0 ? (
-            <p className="mv-vazio">{c === 'esperando' ? 'Nada espera você' : 'Nenhuma'}</p>
-          ) : (
-            <ul className="mv-blocos">
-              {colunas[c].map((b) => (
-                <li key={b.sessao.sessao}>
-                  <Bloco b={b} coluna={c} cor={cor(b.sessao.frente)} onAbrir={() => onAbrir(b.sessao.sessao)} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      ))}
+      {COLUNAS.map((c) => {
+        // os pedidos do Pedro à mestra entram como cartões: em aberto em Andando, feitos hoje em Parado
+        const pedidos = c === 'andando' ? meus.andando : c === 'parado' ? meus.parado : [];
+        const total = colunas[c].length + pedidos.length;
+        return (
+          <section key={c} className={`mv-coluna mv-col-${c}`} aria-label={ROTULO_COLUNA[c]} data-testid={`mv-coluna-${c}`}>
+            <h2 className="mv-col-titulo">
+              <span className="mv-leg-ponto" style={{ background: COR_ESTADO[c] }} aria-hidden="true" />
+              {ROTULO_COLUNA[c]}
+              <span className="mv-col-conta">{total}</span>
+            </h2>
+            {total === 0 ? (
+              <p className="mv-vazio">{c === 'esperando' ? 'Nada espera você' : 'Nenhuma'}</p>
+            ) : (
+              <ul className="mv-blocos">
+                {pedidos.map((p) => (
+                  <li key={'pedido-' + p.id}>
+                    <CartaoPedido p={p} frente={p.frente ? nomeDaFrente(p.frente) : ''} cor={p.frente ? cor(p.frente) : 'var(--accent)'} />
+                  </li>
+                ))}
+                {colunas[c].map((b) => (
+                  <li key={b.sessao.sessao}>
+                    <Bloco b={b} coluna={c} cor={cor(b.sessao.frente)} onAbrir={() => onAbrir(b.sessao.sessao)} />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        );
+      })}
     </div>
+  );
+}
+
+/** Um pedido do Pedro à mestra como cartão do Quadro. Clique abre a gaveta "Pedir à mestra". */
+function CartaoPedido({ p, frente, cor }: { p: PedidoPedro; frente: string; cor: string }) {
+  const estado = ROTULO_PEDIDO[p.estado];
+  return (
+    <button
+      className="mv-bloco mv-bloco-pedido com-selo"
+      style={{ ['--mv-frente' as string]: cor }}
+      onClick={() => window.dispatchEvent(new Event(EVENTO_ABRIR_PEDIDOS))}
+      data-testid="mv-pedido-pedro"
+      data-estado={p.estado}
+      aria-label={`Seu pedido à mestra, ${estado}${frente ? ', ' + frente : ''}: ${textoCurto(p.texto, 120)}`}
+      title={p.texto}
+    >
+      <span className="mv-bloco-frente">Seu pedido{frente ? ' · ' + rotuloCurto(frente, 18) : ''}</span>
+      <span className="mv-bloco-nome">{textoCurto(p.texto, 140)}</span>
+      <span className="mv-selos">
+        <span className={'mv-selo mv-selo-pedido-' + p.estado}>
+          {estado} · {horaDoPedido(p.estadoTs || p.ts)}
+        </span>
+      </span>
+      {p.resposta && <span className="mv-bloco-resposta">{textoCurto(p.resposta, 120)}</span>}
+    </button>
   );
 }
 
