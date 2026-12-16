@@ -184,3 +184,137 @@ test('abrir: dona do pool, conta padrão, conta 2 com user-data-dir, nova sem do
   assert.equal(executarPlano(p).simulado, true);
   assert.equal(montarUri(null, ''), 'vscode://anthropic.claude-code/open');
 });
+
+/* ---------------- formato curto e painel "de uma olhada" ---------------- */
+
+const { painel, linhaCurta, nomeCurto, idPedido, LIMITE_LINHA } = await import('./painel.mjs');
+const { montarResolvido, deveAvisar, textoDoAviso } = await import('./relatar.mjs');
+
+test('lerArgs: chave repetida vira lista', () => {
+  const a = lerArgs(['--frente', 'alfa', '--feito', 'um', '--feito', 'dois', '--precisa', 'pode?', '--sem-aviso']);
+  assert.deepEqual(a.feito, ['um', 'dois']);
+  assert.equal(a.precisa, 'pode?');
+  assert.equal(a['sem-aviso'], 'true');
+});
+
+test('linha curta: corta em 120 com "…" e guarda o inteiro', () => {
+  assert.deepEqual(linhaCurta('curta  demais'), { texto: 'curta demais' });
+  const l = linhaCurta('y'.repeat(300));
+  assert.equal(l.texto.length, LIMITE_LINHA);
+  assert.ok(l.texto.endsWith('…'));
+  assert.equal(l.inteiro.length, 300);
+  assert.equal(nomeCurto('Central Alfa 02 · Pacote de hoje'), 'Pacote de hoje');
+  assert.equal(nomeCurto('Sem separador'), 'Sem separador');
+  assert.match(idPedido('a', 'b'), /^[0-9a-z]{6}$/);
+  assert.equal(idPedido('a', 'b'), idPedido('a', 'b'));
+});
+
+test('relato novo: agora, feito repetido, precisa com id, estado deduzido e compatível', () => {
+  const agora = new Date('2026-01-02T12:00:00Z');
+  const a = lerArgs(['--frente', 'alfa', '--agora', 'z'.repeat(200), '--feito', 'registrei no canal', '--feito', 'rascunho pronto', '--precisa', 'Posso mandar o rascunho?', '--sessao', 'aaaa1111-x']);
+  const { ev } = montarRelato(a, { mapa, conta: 'conta2', agora, env: {} });
+  assert.equal(ev.estado, 'esperando');
+  assert.equal(ev.tipo, 'espera-ok', 'tipo antigo para quem ainda lê o formato antigo');
+  assert.equal(ev.agora.length, 120);
+  assert.equal(ev.agoraInteiro.length, 200);
+  assert.deepEqual(ev.feito, ['registrei no canal', 'rascunho pronto']);
+  assert.equal(ev.feitoInteiro, undefined, 'só guarda o inteiro quando cortou');
+  assert.equal(ev.precisa.length, 1);
+  assert.match(ev.precisa[0].id, /^[0-9a-z]{6}$/);
+  assert.equal(ev.pede, 'Posso mandar o rascunho?');
+  const t = montarRelato(lerArgs(['--frente', 'alfa', '--agora', 'lendo o card']), { mapa, conta: 'x', agora, env: { CLAUDE_CODE_SESSION_ID: 'sess-env' } }).ev;
+  assert.equal(t.estado, 'trabalhando');
+  assert.equal(t.sessao, 'sess-env', 'sessão vem do ambiente do Claude Code');
+  assert.throws(() => montarRelato(lerArgs(['--frente', 'alfa', '--estado', 'dormindo', '--agora', 'x']), { mapa, conta: 'x', env: {} }), /--estado/);
+});
+
+test('resolvido: ids, "tudo" exige sessão ou frente, id inválido recusado', () => {
+  assert.deepEqual(montarResolvido({ resolvido: 'abc123,DEF456' }, { env: {} }).resolve, ['abc123', 'def456']);
+  const t = montarResolvido({ resolvido: 'tudo', frente: 'alfa' }, { env: {} });
+  assert.equal(t.resolve, 'tudo');
+  assert.equal(t.frente, 'alfa');
+  assert.throws(() => montarResolvido({ resolvido: 'tudo' }, { env: {} }), /precisa de/);
+  assert.throws(() => montarResolvido({ resolvido: '../x' }, { env: {} }), /inválido/);
+  assert.throws(() => montarResolvido({ resolvido: 'true' }, { env: {} }), /falta/);
+});
+
+test('aviso: no máximo um por sessão a cada 5 min; texto "<frente>: <pergunta>"', () => {
+  const t0 = 1_000_000;
+  assert.equal(deveAvisar({}, 's1', t0), true);
+  assert.equal(deveAvisar({ s1: t0 }, 's1', t0 + 4 * 60_000), false);
+  assert.equal(deveAvisar({ s1: t0 }, 's1', t0 + 5 * 60_000), true);
+  assert.equal(deveAvisar({ s1: t0 }, 's2', t0 + 1000), true);
+  const { texto } = textoDoAviso({ frente: 'alfa', precisa: [{ texto: 'Pode?' }, { texto: 'E isso?' }] }, mapa);
+  assert.equal(texto, 'Alfa: Pode? (+1)');
+});
+
+test('painel: esperando você, estados, agora, feito hoje, discreta e compatibilidade', () => {
+  const agora = new Date(2026, 0, 2, 15, 0).getTime(); // 15h locais
+  const ts = (min) => new Date(agora - min * 60000).toISOString();
+  const rel = (args, min) => montarRelato(lerArgs(args), { mapa, conta: 'conta2', agora: new Date(agora - min * 60000), env: {} }).ev;
+  const r1 = rel(['--frente', 'alfa', '--sessao', 'aaaa1111-x', '--agora', 'montando o rascunho', '--feito', 'li o pacote', '--feito', 'registrei', '--precisa', 'Mando o rascunho?'], 50);
+  const eventos = [
+    { ts: ts(60 * 26), sessao: 'aaaa1111-x', tipo: 'parou', origem: 'hook', frente: 'alfa', texto: 'ontem' }, // ontem: não conta
+    { ts: ts(60), sessao: 'aaaa1111-x', tipo: 'inicio', origem: 'hook', titulo: 'Central Alfa · Pacote', frente: 'alfa' },
+    r1,
+    { ts: ts(49), sessao: 'aaaa1111-x', tipo: 'parou', origem: 'hook', frente: 'alfa', texto: 'fala longa '.repeat(30) },
+    // formato antigo: fez + espera-ok com pede
+    { ts: ts(40), sessao: 'bbbb2222-x', tipo: 'fez', origem: 'relato', frente: 'beta', texto: 'entreguei a peça' },
+    { ts: ts(39), sessao: 'bbbb2222-x', tipo: 'espera-ok', origem: 'relato', frente: 'beta', texto: 'pronto', pede: 'OK antigo' },
+    // hook de permissão que some com o próximo evento do hook
+    { ts: ts(30), sessao: 'cccc', tipo: 'espera-ok', origem: 'hook', frente: 'gama', texto: 'Claude needs permission' },
+    { ts: ts(29), sessao: 'cccc', tipo: 'parou', origem: 'hook', frente: 'gama', texto: 'parei de vez' },
+    // só hook, parou há 2 h: discreta, "agora" = última fala
+    { ts: ts(120), sessao: 'dddd', tipo: 'parou', origem: 'hook', titulo: 'Ação · velha', texto: 'última fala da sessão' },
+    // relato novo resolvido depois
+    rel(['--frente', 'gama', '--sessao', 'eeee', '--precisa', 'Já resolvido?'], 20),
+  ];
+  const idE = eventos.at(-1).precisa[0].id;
+  eventos.push(montarResolvido({ resolvido: idE }, { agora: new Date(agora - 10 * 60000), env: {} }));
+  const vivas = [
+    { sessionId: 'aaaa1111-x', name: 'Central Alfa · Pacote', status: 'idle', conta: 'conta2' },
+    { sessionId: 'ffff', name: 'Central qualquer · nova', status: 'busy', conta: 'principal' },
+  ];
+  const p = painel(mapa, eventos, vivas, { agora });
+  const por = Object.fromEntries(p.sessoes.map((s) => [s.sessao, s]));
+
+  assert.deepEqual(p.esperando.map((e) => e.texto), ['Mando o rascunho?', 'OK antigo'], 'mais antigo primeiro; hook e resolvido fora');
+  assert.equal(p.esperando[0].frenteNome, 'Alfa');
+  assert.equal(p.esperando[0].sessaoNome, 'Pacote');
+  assert.equal(p.esperando[0].id, r1.precisa[0].id);
+
+  assert.equal(por['aaaa1111-x'].estado, 'esperando');
+  assert.equal(por['aaaa1111-x'].agora, 'montando o rascunho', 'o relato curto vence a fala do Stop logo depois');
+  assert.equal(por['aaaa1111-x'].feitoHoje.length, 2, 'o parou de ontem não conta');
+  assert.equal(por['bbbb2222-x'].estado, 'esperando');
+  assert.equal(por['bbbb2222-x'].feitoHoje.length, 1, 'fez antigo conta como feito');
+  assert.equal(por.cccc.estado, 'parada');
+  assert.equal(por.cccc.agora, 'parei de vez');
+  assert.equal(por.dddd.discreta, true);
+  assert.equal(por.dddd.agora, 'última fala da sessão');
+  assert.equal(por.dddd.frente, 'gama', 'frente pelo título');
+  assert.equal(por.eeee.estado, 'parada', 'precisa resolvido não deixa a sessão esperando');
+  assert.equal(por.ffff.estado, 'trabalhando', 'viva busy sem evento entra como trabalhando');
+  assert.equal(por.ffff.frente, 'beta');
+  assert.equal(p.sessoes.at(-1).sessao, 'dddd', 'discreta vai para o fim');
+  assert.equal(p.sessoes[0].estado, 'esperando');
+
+  // resolver "tudo" da frente beta limpa o pedido antigo
+  const q = painel(mapa, [...eventos, montarResolvido({ resolvido: 'tudo', frente: 'beta' }, { env: {} })], vivas, { agora });
+  assert.deepEqual(q.esperando.map((e) => e.texto), ['Mando o rascunho?']);
+  // relato antigo novo da mesma sessão fecha o espera-ok antigo (como era)
+  const r = painel(mapa, [...eventos, { ts: ts(5), sessao: 'bbbb2222-x', tipo: 'fazendo', origem: 'relato', frente: 'beta', texto: 'seguindo' }], [], { agora });
+  assert.equal(r.esperando.length, 1);
+});
+
+test('painel: parou bem depois do relato -> "agora" volta a ser a última fala; viva pedindo permissão', () => {
+  const agora = new Date(2026, 0, 2, 15, 0).getTime();
+  const ts = (min) => new Date(agora - min * 60000).toISOString();
+  const rel = montarRelato(lerArgs(['--frente', 'alfa', '--sessao', 's9', '--agora', 'relato velho']), { mapa, conta: 'x', agora: new Date(agora - 40 * 60000), env: {} }).ev;
+  const p = painel(mapa, [rel, { ts: ts(5), sessao: 's9', tipo: 'parou', origem: 'hook', texto: 'fala nova' }], [{ sessionId: 'sv', name: 'Alfa · x', status: 'waiting', waitingFor: 'permission to run Bash' }], { agora });
+  const por = Object.fromEntries(p.sessoes.map((s) => [s.sessao, s]));
+  assert.equal(por.s9.agora, 'fala nova');
+  assert.equal(por.sv.estado, 'esperando');
+  assert.equal(p.esperando[0].texto, 'Pedido de permissão');
+  assert.doesNotThrow(() => JSON.stringify(p));
+});

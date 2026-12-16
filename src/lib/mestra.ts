@@ -40,6 +40,39 @@ export interface FrenteMestra {
   sessoes: SessaoMestra[];
 }
 
+/** Um "precisa" aberto: o que alguma sessão espera do Pedro (scripts/mestra/painel.mjs). */
+export interface PedidoMestra {
+  id: string;
+  frente: string;
+  frenteNome: string;
+  sessao: string;
+  sessaoNome: string;
+  conta: string;
+  texto: string;
+  inteiro: string;
+  ts: string;
+  origem: 'relato' | 'relato-antigo' | 'hook' | 'viva';
+}
+
+export type EstadoSessao = 'trabalhando' | 'parada' | 'esperando' | 'fechada';
+
+/** Um cartão do painel: sessão viva ou com atividade hoje. */
+export interface CartaoSessao {
+  sessao: string;
+  nome: string;
+  titulo: string;
+  frente: string;
+  frenteNome: string;
+  conta: string;
+  viva: boolean;
+  estado: EstadoSessao;
+  agora: string;
+  agoraInteiro: string;
+  feitoHoje: { texto: string; inteiro: string; ts: string }[];
+  ultimoTs: string;
+  discreta: boolean;
+}
+
 export interface Mestra {
   versao: number;
   geradoEm: string;
@@ -47,6 +80,7 @@ export interface Mestra {
   eventos: EventoMestra[];
   vivas: unknown[];
   frentes: FrenteMestra[];
+  painel: { esperando: PedidoMestra[]; sessoes: CartaoSessao[] };
 }
 
 export interface Aberto {
@@ -75,6 +109,24 @@ export async function abrirSessao(frente: string, sessao?: string, conta?: strin
   if (!r.ok || j.error) throw new Error(j.error || r.statusText);
   return j;
 }
+
+/** Marca um "precisa" como resolvido (grava um evento `resolvido` no inbox da mestra). */
+export async function resolverPedido(id: string): Promise<void> {
+  const r = await fetch('/api/mestra/resolver', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error || r.statusText);
+}
+
+export const ROTULO_ESTADO: Record<EstadoSessao, string> = {
+  trabalhando: 'trabalhando',
+  parada: 'parada',
+  esperando: 'esperando você',
+  fechada: 'fechada',
+};
 
 const ROTULO: Record<string, string> = {
   inicio: 'abriu',

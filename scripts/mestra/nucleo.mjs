@@ -296,6 +296,7 @@ export function retrato(mapa, eventos, vivas = []) {
   };
 
   for (const ev of eventos) {
+    if (ev.tipo === 'resolvido') continue; // só o painel (painel.mjs) usa
     const id = ev.frente || frenteDe({ sessao: ev.sessao, titulo: ev.titulo, cwd: ev.cwd }, mapa)?.id || 'sem-frente';
     const s = sessaoDe(garantir(id), ev.sessao || 'relato-' + id);
     if (ev.titulo) s.titulo = ev.titulo;

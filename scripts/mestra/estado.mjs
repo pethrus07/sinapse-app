@@ -1,10 +1,12 @@
 // Retrato das frentes para a mestra: eventos dos últimos 7 dias + sessões vivas das duas contas.
 //
-//   node estado.mjs [--dias 7] [--json] [--frente <id>]
+//   node estado.mjs [--dias 7] [--json] [--frente <id>] [--frentes]
+//   (sem --frentes: o painel curto, o que espera você e uma linha por sessão de hoje)
 //
 // Por frente: última atividade, quantas vivas, o que espera OK do Pedro, o que travou.
 import { lerMapa, lerEventos, vivasDasContas, retrato, DIAS_PAINEL } from './nucleo.mjs';
 import { lerArgs } from './relatar.mjs';
+import { painel } from './painel.mjs';
 
 /** Tudo o que o painel precisa, num objeto só (também usado pelo GET /api/mestra). */
 export function coletar({ dias = DIAS_PAINEL, vivas, vault } = {}) {
@@ -12,7 +14,7 @@ export function coletar({ dias = DIAS_PAINEL, vivas, vault } = {}) {
   const desde = Date.now() - dias * 86_400_000;
   const eventos = lerEventos(desde);
   const v = vivas ?? vivasDasContas(mapa);
-  return { geradoEm: new Date().toISOString(), dias, mapa, eventos, vivas: v, frentes: retrato(mapa, eventos, v) };
+  return { geradoEm: new Date().toISOString(), dias, mapa, eventos, vivas: v, frentes: retrato(mapa, eventos, v), painel: painel(mapa, eventos, v) };
 }
 
 const quando = (ts) => {
@@ -23,6 +25,22 @@ const quando = (ts) => {
   if (min < 1440) return `há ${Math.round(min / 60)} h`;
   return `há ${Math.round(min / 1440)} d`;
 };
+
+/** Retrato curto (o mesmo do painel): o que espera o Pedro e uma linha por sessão de hoje. */
+export function textoPainel(p) {
+  const l = [];
+  if (p.esperando.length) {
+    l.push('ESPERANDO VOCÊ');
+    for (const e of p.esperando) l.push(`  [${e.id}] ${e.frenteNome}: ${e.texto}  (${quando(e.ts)})`);
+    l.push('');
+  }
+  for (const s of p.sessoes) {
+    const feito = s.feitoHoje.length ? ` · feito hoje: ${s.feitoHoje.length}` : '';
+    l.push(`${s.discreta ? '  ' : ''}${s.estado.padEnd(11)} ${s.frenteNome} · ${s.nome}${feito}  (${quando(s.ultimoTs)})`);
+    if (s.agora && !s.discreta) l.push(`            ${s.agora}`);
+  }
+  return l.join('\n');
+}
 
 export function texto(frentes) {
   const l = [];
@@ -49,7 +67,7 @@ if (direto) {
     if (a.json === 'true') console.log(JSON.stringify({ ...r, frentes }, null, 2));
     else {
       console.log(`Mestra · ${r.eventos.length} eventos em ${r.dias} dias · ${r.vivas.length} sessões vivas\n`);
-      console.log(texto(frentes) || '(nada)');
+      console.log(a.frentes === 'true' ? texto(frentes) || '(nada)' : textoPainel(r.painel) || '(nada hoje)');
     }
   } catch (e) {
     console.error('estado: ' + e.message);

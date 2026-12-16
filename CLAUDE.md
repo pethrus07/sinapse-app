@@ -128,6 +128,15 @@ VAULT_PATH=/caminho npm run dev   # README.md:39 — vault em outro lugar
   (vivas falsas por `SINAPSE_MESTRA_AGENTES`, pool falso por `SINAPSE_MESTRA_POOL`). Armadilha: script
   importado pelo `vault-api.mjs` não pode ter shebang (`#!`): o Vite embute na config e o esbuild quebra.
   Os hooks só ligam pelo `manutencao-xps\ligar-hooks-mestra.ps1` (o Pedro roda; fora do git).
+  **Painel de uma olhada** (16/12/2026, pedido do Pedro: "não ter que entrar em cada uma das sessões nem
+  ficar lendo textos gigantescos"): `painel.mjs` deriva do inbox o "Esperando você" (todo `precisa` aberto,
+  mais antigo primeiro) e um cartão por sessão viva ou com atividade hoje (estado trabalhando / parada /
+  esperando, linha "agora", "feito hoje: N"; parada há 30 min sem pedido = discreta). `relatar.mjs` ganhou o
+  formato curto (`--estado`, `--agora`, `--feito`..., `--precisa`..., linha cortada em 120 com o inteiro à
+  parte; `--resolvido <id>|tudo`) e o toast (reusa `lembretes/avisar.mjs`, um por sessão a cada 5 min,
+  registro em `~/.sinapse/mestra/avisos.json`; `--sem-aviso`/`SINAPSE_MESTRA_SEM_AVISO=1` desliga). Eventos
+  antigos (hook e `--tipo/--texto`) seguem valendo. `GET /api/mestra` traz `painel`; `POST
+  /api/mestra/resolver { id }` é o "Já resolvi". `estado.mjs` imprime o painel (`--frentes` = retrato antigo).
 - `e2e/tests/frentes.spec.ts` escreve numa **cópia temporária** do vault: sobe um Vite próprio na
   porta 5174 com `VAULT_PATH` (a cópia), `INDEX_OUT` (índice fora de `src/data`) e `PROJETOS_PATH`
   (as pastas reais, só leitura do git), e no fim confere que o `git status` do vault real não mudou.

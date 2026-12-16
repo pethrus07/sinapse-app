@@ -10,7 +10,8 @@
 // POST /api/aion      -> Aion (investimentos): lista de observação, minha regra, metas e progresso da
 //                        trilha, cada um num arquivo fixo de 04-NEGOCIO/financeiro (scripts/aion/escrita.mjs)
 // GET  /api/mestra    -> sessão mestra: eventos de 7 dias, sessões vivas, mapa e retrato por frente; POST
-//                        /api/mestra/abrir abre a sessão de uma frente no VS Code (scripts/mestra/)
+//                        /api/mestra/abrir abre a sessão de uma frente no VS Code (scripts/mestra/);
+//                        POST /api/mestra/resolver fecha um "precisa" pelo id
 // SINAPSE_SO_LEITURA=1 -> nenhuma escrita (todo POST responde 403): para olhar o vault real sem risco
 import { readFileSync, writeFileSync, existsSync, mkdirSync, watch } from 'node:fs';
 import { resolve, join, dirname, basename, relative, isAbsolute } from 'node:path';
@@ -26,6 +27,8 @@ import { criarQuadro, gravarCena, lerCena, listarQuadros } from './quadros/quadr
 import { lerMapa as lerMapaMestra, vivasDasContasAsync } from './mestra/nucleo.mjs';
 import { coletar as coletarMestra } from './mestra/estado.mjs';
 import { planoAbrir, executarPlano } from './mestra/abrir.mjs';
+import { montarResolvido } from './mestra/relatar.mjs';
+import { gravarEvento as gravarEventoMestra } from './mestra/nucleo.mjs';
 
 // Sessões vivas custam ~0,7 s por conta (`claude agents --json`): guarda 15 s.
 let vivasMestra = { quando: 0, lista: [] };
@@ -438,6 +441,15 @@ export function vaultApi() {
             versaoMestra++;
             vivasMestra.quando = 0;
             return sendJson(res, { ok: true, versao: versaoMestra });
+          }
+          // POST /api/mestra/resolver { id } -> o Pedro marca um "precisa" como resolvido (grava evento `resolvido`)
+          if (url === '/api/mestra/resolver' && req.method === 'POST') {
+            const p = JSON.parse((await readBody(req)) || '{}');
+            const id = String(p.id || '');
+            if (!/^[a-z0-9]{4,12}$/.test(id)) return sendJson(res, { error: 'id inválido' }, 400);
+            gravarEventoMestra(montarResolvido({ resolvido: id }, { origem: 'painel', env: {} }));
+            versaoMestra++;
+            return sendJson(res, { ok: true, id });
           }
           if (url === '/api/mestra/abrir' && req.method === 'POST') {
             const p = JSON.parse((await readBody(req)) || '{}');
