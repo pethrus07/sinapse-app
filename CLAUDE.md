@@ -184,6 +184,32 @@ VAULT_PATH=/caminho npm run dev   # README.md:39 — vault em outro lugar
   frente). Testes: `mestra.test.mjs` (recusa, `--para-frente`, `--fonte`, frente fixa, bloco do pedido) e `mestraVistas.test.ts`;
   e2e "Frente fixa" em `mestra.spec.ts` (dados falsos; prints `31…35-mestra-frente-fixa-*.png`). Armadilha: `nucleo.mjs` é
   CRLF e os outros arquivos da mestra, LF: patch por script que normaliza o fim de linha.
+  **Pedir à mestra** (16/12/2026, o Pedro: "eu devo conseguir fazer pedidos para a mestra direto pelo Sinapse, naquela mesma
+  tela"; depois: "ficou muito grande ... ponha um botão para pedir à mestra apenas e depois abre"). Botão compacto "Pedir à mestra"
+  no topo das três vistas, com contador discreto dos pedidos em aberto; abre uma gaveta (`src/components/MestraPedidos.tsx`)
+  com o campo (Enter envia, Shift+Enter quebra), a frente opcional ("a mestra decide") e um link opcional, e a lista "Seus
+  pedidos à mestra" (texto curto, hora, estado e a linha da mestra). Fecha com Esc, fora ou ×; o rascunho não se perde.
+  `POST /api/mestra/pedido { texto (1..2000), frente?, link? }` (frente tem de estar no MESTRA.md, link só http(s)) grava em
+  `~/.sinapse/mestra/pedidos-pedro.jsonl` e `GET /api/mestra` traz `pedidos` (7 dias). O arquivo só acrescenta (criação
+  `{id, ts, texto, frente, link?, estado: "enviado"}` e mudanças `{id, ts, estado, resposta?}`; o estado só anda para a frente:
+  enviado, a mestra recebeu, em andamento, feito). Lógica e CLI em `scripts/mestra/pedido.mjs` (`--recebido <id>`,
+  `--andamento <id> --texto`, `--feito <id> --texto`, `--ver <id>`, `--abertos`). `respostas.mjs --vigiar` emite, no mesmo
+  processo, `PEDIDO <id> <frente|-> :: <texto em uma linha, até 300>[ [link: <url>]]` (os ainda "enviado" saem primeiro; depois de
+  `--recebido` não repete) sem mudar a linha `RESPOSTA`. Sem toast: é o Pedro quem escreve. Lógica da tela em
+  `src/lib/mestraPedidos.ts` (teste `mestraPedidos.test.ts`). Prints `36…38`, `45…46-mestra-pedir-*.png`.
+  **Pedido de envio com o texto na gaveta** (regra do Pedro: "traga aqui a mensagem para eu aprovar, sempre"):
+  `relatar.mjs --precisa "Mando ...?" --mensagem <arquivo.md|txt> | --mensagem-texto "<texto>" --para "<quem · canal>"` guarda o
+  corpo (até 8000 caracteres, com quebras; acima disso o relato é recusado) e o destino em `precisa[].mensagem`/`para`; pergunta
+  que fala em mandar/enviar/postar/publicar (ou `--para` sem mensagem) sem texto sai com aviso e `semTexto: true`, e a gaveta
+  marca "texto não anexado". A gaveta mostra o destino e o texto completo (rola dentro do bloco) com Sim, Não e Editar; "Editar"
+  abre o texto num campo e a resposta leva `texto_editado` (`POST /api/mestra/responder { id, resposta, texto_editado? }`, só em
+  pedido com mensagem, 1..8000, e só se mudou), gravado em `respostas.jsonl`; a linha do vigia ganha `[editado]` e o texto sai por
+  `respostas.mjs --texto <id>`. **Permissão pedida na aba**: pedido do hook de Notification ou de sessão viva esperando aprovação
+  vem com `permissao: true` e `ferramenta` (do "permission to use X"); o painel mostra "Permissão pedida na aba · X" no bloco e
+  na gaveta, só com "Abrir sessão" e a dica "aprove na própria aba" (sem Sim, Não, Editar nem campo), e o
+  `/api/mestra/responder` recusa com 400 (`montarResposta` lança). Testes: `mestra.test.mjs` e e2e em `mestra.spec.ts` (relata
+  pela CLI de verdade; prints `39…44-mestra-envio-*`/`mestra-permissao-*.png`). Armadilha: `execFileSync` não devolve o stderr
+  de quem sai com 0; use `spawnSync` quando o aviso é o que se testa.
 - `e2e/tests/frentes.spec.ts` escreve numa **cópia temporária** do vault: sobe um Vite próprio na
   porta 5174 com `VAULT_PATH` (a cópia), `INDEX_OUT` (índice fora de `src/data`) e `PROJETOS_PATH`
   (as pastas reais, só leitura do git), e no fim confere que o `git status` do vault real não mudou.

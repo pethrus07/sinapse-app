@@ -26,6 +26,8 @@ import {
   ROTULO_COLUNA,
   ROTULO_SELO,
   VISTAS,
+  DICA_PERMISSAO,
+  ROTULO_PERMISSAO,
   colunaDoEstado,
   colunasDoQuadro,
   corDaFrente,
@@ -35,11 +37,14 @@ import {
   linhaDoDia,
   orbita,
   rotuloCurto,
+  seloDePermissao,
   vistaDoHash,
   type BlocoQuadro,
   type Coluna,
   type Vista,
 } from '../lib/mestraVistas';
+import { mensagemEditada } from '../lib/mestraPedidos';
+import { CaixaPedidos, MensagemDoPedido } from './MestraPedidos';
 
 // Aba "Sessões" de #/frentes: todas as sessões do Claude de uma olhada, em três vistas no mesmo lugar
 // (pedido do Pedro em 16/12/2026: "uma forma visual mesmo", Kanban e Mapa primeiro):
@@ -52,6 +57,11 @@ import {
 // Pedido respondido deixa de esperar o Pedro: o bloco vai para Andando ("fazendo o que você pediu") até a
 // sessão fechar com --resolvido (aí entra no "feito hoje"); 30 min sem fechar, volta para Esperando você
 // em âmbar mais fraco ("sua resposta ainda não foi executada").
+// "Pedir à mestra" no topo das três vistas (MestraPedidos.tsx): um botão compacto com o contador dos pedidos em aberto;
+// abre uma gaveta com o campo e a lista dos pedidos do Pedro. A mestra recebe pelo vigia (respostas.mjs --vigiar).
+// Pedido de ENVIO ("Mando ...?") mostra na gaveta o destino e o texto COMPLETO da mensagem (rolagem), com Sim, Não e
+// Editar: o texto editado volta junto da resposta (`texto_editado`). Sem texto anexado, a gaveta marca "texto não anexado".
+// Pedido de PERMISSÃO do Claude Code ("Permissão pedida na aba") não tem resposta aqui: só "Abrir sessão" e a dica.
 // Regra de UI do Pedro: essencial à vista, o resto na gaveta; um sinal por informação; sem texto longo.
 // Cada pedido é da SUA frente (a frente da sessão vem do mapa e não muda): o bloco mostra só pedidos da frente dele.
 // Pedido que a mestra abre em nome de outra frente aparece no bloco DA FRENTE, com o selo "pela mestra"; a gaveta diz
@@ -124,11 +134,11 @@ export function MestraSessoes() {
     }
   }
 
-  async function responder(p: PedidoMestra, resposta: string): Promise<boolean> {
+  async function responder(p: PedidoMestra, resposta: string, textoEditado?: string): Promise<boolean> {
     setOcupado(true);
     setAviso('');
     try {
-      await responderPedido(p.id, resposta);
+      await responderPedido(p.id, resposta, textoEditado);
       await carregar();
       return true;
     } catch (e) {
@@ -154,16 +164,23 @@ export function MestraSessoes() {
 
   return (
     <div className="ms mv" data-testid="mestra">
-      <header className="fr-head mv-head">
-        <h1 className="rm-title">{titulo}</h1>
-        <p className="fr-leitura">{resumo.length ? resumo.join(' · ') : 'Nenhuma sessão hoje'}</p>
-        {erro && <p className="fr-erro">{erro}</p>}
-        {aviso && (
-          <p className="fr-erro" data-testid="mestra-aviso">
-            {aviso}
-          </p>
-        )}
-      </header>
+      <div className="mv-topo">
+        <header className="fr-head mv-head">
+          <h1 className="rm-title">{titulo}</h1>
+          <p className="fr-leitura">{resumo.length ? resumo.join(' · ') : 'Nenhuma sessão hoje'}</p>
+          {erro && <p className="fr-erro">{erro}</p>}
+          {aviso && (
+            <p className="fr-erro" data-testid="mestra-aviso">
+              {aviso}
+            </p>
+          )}
+        </header>
+        <CaixaPedidos
+          frentes={dados.frentes.filter((f) => f.id !== 'sem-frente').map((f) => ({ id: f.id, nome: f.nome }))}
+          pedidos={dados.pedidos}
+          aoMudar={carregar}
+        />
+      </div>
 
       <div className="mv-barra">
         <nav className="mv-vistas" role="tablist" aria-label="Vista">
@@ -300,20 +317,26 @@ function Bloco({ b, coluna, cor, onAbrir }: { b: BlocoQuadro; coluna: Coluna; co
   const n = b.pedidos.length;
   // o selo vem do servidor; o quadro deduz o mesmo dos pedidos (vale também para dado de antes do selo)
   const selo = coluna === 'esperando' ? (b.vencido ? 'nao-executada' : '') : coluna === 'andando' && b.respondidos.length ? 'fazendo' : '';
+  const permissao = coluna === 'esperando' ? seloDePermissao(b) : '';
   return (
     <button
-      className={'mv-bloco' + (s.discreta ? ' discreta' : '') + (selo || b.pelaMestra > 0 ? ' com-selo' : '')}
+      className={'mv-bloco' + (s.discreta ? ' discreta' : '') + (selo || b.pelaMestra > 0 || permissao ? ' com-selo' : '')}
       style={{ ['--mv-frente' as string]: cor }}
       onClick={onAbrir}
       data-testid="mv-bloco"
       data-selo={selo || undefined}
-      aria-label={`${s.nome}, ${s.frenteNome}${n ? `, ${n} ${n === 1 ? 'pedido' : 'pedidos'}` : ''}${selo ? ', ' + ROTULO_SELO[selo] : ''}${b.pelaMestra ? ', pela mestra' : ''}`}
+      aria-label={`${s.nome}, ${s.frenteNome}${n ? `, ${n} ${n === 1 ? 'pedido' : 'pedidos'}` : ''}${selo ? ', ' + ROTULO_SELO[selo] : ''}${b.pelaMestra ? ', pela mestra' : ''}${permissao ? ', ' + permissao.toLowerCase() : ''}`}
       title={s.titulo || s.nome}
     >
       <span className="mv-bloco-frente">{rotuloCurto(s.frenteNome, 22)}</span>
       <span className="mv-bloco-nome">{s.nome}</span>
-      {(selo || b.pelaMestra > 0) && (
+      {(selo || b.pelaMestra > 0 || permissao) && (
         <span className="mv-selos">
+          {permissao && (
+            <span className="mv-selo mv-selo-permissao" data-testid="mv-permissao">
+              {permissao}
+            </span>
+          )}
           {selo && (
             <span className={'mv-selo mv-selo-' + selo} data-testid="mv-selo">
               {ROTULO_SELO[selo]}
@@ -594,7 +617,7 @@ function GavetaLateral({
   onFechar: () => void;
   onAbrir: (frente: string, frenteNome: string, sessao?: string, conta?: string) => void;
   onResolver: (p: PedidoMestra) => void;
-  onResponder: (p: PedidoMestra, resposta: string) => Promise<boolean>;
+  onResponder: (p: PedidoMestra, resposta: string, textoEditado?: string) => Promise<boolean>;
 }) {
   const fechar = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -753,20 +776,86 @@ function Pedido({
   ocupado: boolean;
   onAbrir: (frente: string, frenteNome: string, sessao?: string, conta?: string) => void;
   onResolver: (p: PedidoMestra) => void;
-  onResponder: (p: PedidoMestra, resposta: string) => Promise<boolean>;
+  onResponder: (p: PedidoMestra, resposta: string, textoEditado?: string) => Promise<boolean>;
 }) {
   const [texto, setTexto] = useState('');
   const [corrigir, setCorrigir] = useState(false);
+  const [editando, setEditando] = useState(false);
+  const [msg, setMsg] = useState(p.mensagem || '');
   const respondido = !!p.resposta && !corrigir;
   const vencido = p.situacao === 'vencido';
+  // o texto que o Pedro mexeu só vai junto da resposta quando mudou de verdade
+  const editado = editando && !!p.mensagem && msg.trim() !== '' && mensagemEditada(p.mensagem, msg);
   const enviar = async (r: string) => {
     const t = r.trim();
     if (!t || ocupado) return;
-    if (await onResponder(p, t)) {
+    if (await onResponder(p, t, editado ? msg.trim() : undefined)) {
       setTexto('');
       setCorrigir(false);
+      setEditando(false);
     }
   };
+  const origem = (
+    <dl className="mv-origem" data-testid="mv-origem">
+      <div>
+        <dt>Frente</dt>
+        <dd data-testid="mv-origem-frente">{p.frenteNome}</dd>
+      </div>
+      <div>
+        <dt>Pedido por</dt>
+        <dd data-testid="mv-origem-sessao">
+          {p.sessaoNome || 'sessão sem nome'}
+          {p.pelaMestra && (
+            <span className="mv-pela-mestra" data-testid="mv-origem-mestra">
+              pela mestra
+            </span>
+          )}
+        </dd>
+      </div>
+      <div>
+        <dt>De onde veio</dt>
+        <dd data-testid="mv-origem-fonte">{p.fonte || (p.origem === 'hook' || p.origem === 'viva' ? 'pedido de permissão do Claude Code' : 'não informada')}</dd>
+      </div>
+    </dl>
+  );
+  const acoes = (
+    <div className="mv-pedido-acoes">
+      <span className="fr-linha-meta">{fmtQuando(p.ts)}</span>
+      {p.frente !== 'sem-frente' && (
+        <button className="ms-botao" disabled={ocupado} onClick={() => onAbrir(p.frente, p.frenteNome, blocoDoPedido(p), p.blocoConta || p.conta)}>
+          Abrir sessão
+        </button>
+      )}
+      {!p.permissao && (p.origem === 'relato' || p.origem === 'relato-antigo') && (
+        <button className="fr-acao mv-resolvi" disabled={ocupado} onClick={() => onResolver(p)}>
+          Já resolvi
+        </button>
+      )}
+    </div>
+  );
+
+  // Permissão do Claude Code: só se aprova na aba da sessão. Nada de Sim, Não, Editar nem campo de resposta aqui.
+  if (p.permissao) {
+    return (
+      <li className="mv-pedido permissao" data-testid="espera-ok" data-permissao="sim" data-situacao={p.situacao || undefined}>
+        <p className="mv-pedido-texto" data-testid="mv-permissao-titulo">
+          {ROTULO_PERMISSAO}
+        </p>
+        {p.ferramenta && (
+          <p className="mv-perm-ferramenta" data-testid="mv-permissao-ferramenta">
+            <span className="mv-msg-rot">Ferramenta </span>
+            <code>{p.ferramenta}</code>
+          </p>
+        )}
+        <p className="mv-perm-dica" data-testid="mv-permissao-dica">
+          {DICA_PERMISSAO[0].toUpperCase() + DICA_PERMISSAO.slice(1)}.
+        </p>
+        {origem}
+        {acoes}
+      </li>
+    );
+  }
+
   return (
     <li
       className={'mv-pedido' + (respondido ? (vencido ? ' vencido' : ' respondido') : '')}
@@ -777,33 +866,34 @@ function Pedido({
       <p className="mv-pedido-texto" title={p.inteiro || undefined}>
         {p.texto}
       </p>
-      <dl className="mv-origem" data-testid="mv-origem">
-        <div>
-          <dt>Frente</dt>
-          <dd data-testid="mv-origem-frente">{p.frenteNome}</dd>
-        </div>
-        <div>
-          <dt>Pedido por</dt>
-          <dd data-testid="mv-origem-sessao">
-            {p.sessaoNome || 'sessão sem nome'}
-            {p.pelaMestra && (
-              <span className="mv-pela-mestra" data-testid="mv-origem-mestra">
-                pela mestra
-              </span>
-            )}
-          </dd>
-        </div>
-        <div>
-          <dt>De onde veio</dt>
-          <dd data-testid="mv-origem-fonte">{p.fonte || (p.origem === 'hook' || p.origem === 'viva' ? 'pedido de permissão do Claude Code' : 'não informada')}</dd>
-        </div>
-      </dl>
+      {origem}
+      {p.mensagem ? (
+        respondido ? (
+          <MensagemDoPedido
+            para={p.para}
+            texto={p.resposta?.textoEditado || p.mensagem}
+            editando={false}
+            onChange={() => {}}
+            rotulo={p.resposta?.textoEditado ? 'Mensagem editada por você' : 'Mensagem'}
+          />
+        ) : (
+          <MensagemDoPedido para={p.para} texto={editando ? msg : p.mensagem} editando={editando} onChange={setMsg} disabled={ocupado} />
+        )
+      ) : (
+        p.semTexto &&
+        !respondido && (
+          <p className="mv-sem-texto" data-testid="mv-sem-texto">
+            texto não anexado{p.para ? ` · para ${p.para}` : ''}
+          </p>
+        )
+      )}
       {respondido ? (
         <div className="mv-resposta" data-testid="mv-resposta">
           <p className="mv-resposta-estado">{vencido ? ROTULO_SELO['nao-executada'] : ROTULO_SELO.fazendo}</p>
           <p className="mv-resposta-texto">
             <span className="mv-resposta-rot">Você: </span>
             {p.resposta!.texto}
+            {p.resposta!.textoEditado && <span className="mv-editado-marca"> · com o texto editado</span>}
           </p>
           <p className="fr-linha-meta mv-resposta-meta" data-testid="mv-resposta-meta">
             respondido às {hh(Date.parse(p.resposta!.ts))} · {fmtQuando(p.resposta!.ts)}
@@ -812,7 +902,15 @@ function Pedido({
               ? `entregue à sessão${p.resposta!.entregueTs ? ' às ' + hh(Date.parse(p.resposta!.entregueTs)) : ''}`
               : 'ainda não entregue à sessão'}
           </p>
-          <button className="fr-link mv-corrigir" disabled={ocupado} onClick={() => setCorrigir(true)}>
+          <button
+            className="fr-link mv-corrigir"
+            disabled={ocupado}
+            onClick={() => {
+              setMsg(p.resposta?.textoEditado || p.mensagem || '');
+              setEditando(false);
+              setCorrigir(true);
+            }}
+          >
             Corrigir
           </button>
         </div>
@@ -826,11 +924,29 @@ function Pedido({
           }}
         >
           <div className="mv-chips">
-            {['Sim', 'Não', ...ATALHOS_RESPOSTA].map((r) => (
-              <button key={r} type="button" className={'mv-chip' + (r === 'Sim' || r === 'Não' ? ' forte' : '')} disabled={ocupado} onClick={() => enviar(r)}>
-                {r}
-              </button>
-            ))}
+            {['Sim', 'Não', ...(p.mensagem ? ['Editar'] : []), ...ATALHOS_RESPOSTA].map((r) =>
+              r === 'Editar' ? (
+                <button
+                  key={r}
+                  type="button"
+                  className={'mv-chip' + (editando ? ' ativo' : '')}
+                  disabled={ocupado}
+                  aria-pressed={editando}
+                  data-testid="mv-editar"
+                  onClick={() => {
+                    // fechar o editor descarta o que foi mexido: volta ao texto da sessão
+                    if (editando) setMsg(p.mensagem || '');
+                    setEditando(!editando);
+                  }}
+                >
+                  {editando ? 'Voltar ao original' : 'Editar'}
+                </button>
+              ) : (
+                <button key={r} type="button" className={'mv-chip' + (r === 'Sim' || r === 'Não' ? ' forte' : '')} disabled={ocupado} onClick={() => enviar(r)}>
+                  {r === 'Sim' && editado ? 'Sim, com o texto editado' : r}
+                </button>
+              ),
+            )}
           </div>
           <div className="mv-campo">
             <input
@@ -848,19 +964,7 @@ function Pedido({
           </div>
         </form>
       )}
-      <div className="mv-pedido-acoes">
-        <span className="fr-linha-meta">{fmtQuando(p.ts)}</span>
-        {p.frente !== 'sem-frente' && (
-          <button className="ms-botao" disabled={ocupado} onClick={() => onAbrir(p.frente, p.frenteNome, blocoDoPedido(p), p.blocoConta || p.conta)}>
-            Abrir sessão
-          </button>
-        )}
-        {(p.origem === 'relato' || p.origem === 'relato-antigo') && (
-          <button className="fr-acao mv-resolvi" disabled={ocupado} onClick={() => onResolver(p)}>
-            Já resolvi
-          </button>
-        )}
-      </div>
+      {acoes}
     </li>
   );
 }

@@ -12,7 +12,9 @@
 // GET  /api/mestra    -> sessão mestra: eventos de 7 dias, sessões vivas, mapa e retrato por frente; POST
 //                        /api/mestra/abrir abre a sessão de uma frente no VS Code (scripts/mestra/);
 //                        POST /api/mestra/resolver fecha um "precisa" pelo id; POST /api/mestra/responder
-//                        grava a resposta do Pedro em ~/.sinapse/mestra/respostas.jsonl
+//                        grava a resposta do Pedro em ~/.sinapse/mestra/respostas.jsonl (com `texto_editado` quando ele
+//                        ajusta a mensagem de um pedido de envio); POST /api/mestra/pedido grava o pedido que o Pedro
+//                        escreve na caixa "Pedir à mestra" em ~/.sinapse/mestra/pedidos-pedro.jsonl
 // SINAPSE_SO_LEITURA=1 -> nenhuma escrita (todo POST responde 403): para olhar o vault real sem risco
 import { readFileSync, writeFileSync, existsSync, mkdirSync, watch } from 'node:fs';
 import { resolve, join, dirname, basename, relative, isAbsolute } from 'node:path';
@@ -30,6 +32,7 @@ import { coletar as coletarMestra } from './mestra/estado.mjs';
 import { planoAbrir, executarPlano } from './mestra/abrir.mjs';
 import { montarResolvido } from './mestra/relatar.mjs';
 import { montarResposta, gravarResposta } from './mestra/respostas.mjs';
+import { limparPedido, gravarPedido } from './mestra/pedido.mjs';
 import { gravarEvento as gravarEventoMestra } from './mestra/nucleo.mjs';
 
 // Sessões vivas custam ~0,7 s por conta (`claude agents --json`): guarda 15 s.
@@ -467,9 +470,30 @@ export function vaultApi() {
               const pedido = [...r.painel.esperando, ...(r.painel.respondidos || [])].find((x) => x.id === id);
               if (!pedido) return sendJson(res, { error: 'pedido não encontrado (já resolvido?)' }, 404);
               const cartao = r.painel.sessoes.find((s) => s.sessao === pedido.sessao) || null;
-              const linha = gravarResposta(montarResposta(pedido, p.resposta, { cartao }));
+              // `texto_editado`: o Pedro ajustou a mensagem do pedido de envio na gaveta (só vale com mensagem anexada)
+              const linha = gravarResposta(montarResposta(pedido, p.resposta, { cartao, textoEditado: p.texto_editado }));
               versaoMestra++;
               return sendJson(res, { ok: true, resposta: linha });
+            } catch (e) {
+              return sendJson(res, { error: String((e && e.message) || e) }, 400);
+            }
+          }
+          // POST /api/mestra/pedido { texto, frente?, link? } -> o Pedro pede algo à mestra pela caixa do painel; a mestra lê
+          // com `respostas.mjs --vigiar` (linha PEDIDO) e atualiza com `pedido.mjs`. Texto 1..2000, frente do MESTRA.md, link http(s).
+          if (url === '/api/mestra/pedido' && req.method === 'POST') {
+            const p = JSON.parse((await readBody(req)) || '{}');
+            let frentes = null;
+            if (p && p.frente) {
+              try {
+                frentes = lerMapaMestra(VAULT).frentes.map((f) => f.id);
+              } catch (e) {
+                return sendJson(res, { error: 'MESTRA.md: ' + String((e && e.message) || e) }, 409);
+              }
+            }
+            try {
+              const linha = gravarPedido(limparPedido(p, { frentes }));
+              versaoMestra++;
+              return sendJson(res, { ok: true, pedido: linha });
             } catch (e) {
               return sendJson(res, { error: String((e && e.message) || e) }, 400);
             }

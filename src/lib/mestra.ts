@@ -67,8 +67,37 @@ export interface PedidoMestra {
   fonte?: string;
   /** A mestra abriu o pedido em nome desta frente: selo "pela mestra". */
   pelaMestra?: boolean;
-  /** A última resposta do Pedro pelo painel (scripts/mestra/respostas.mjs); some com o --resolvido da sessão. */
-  resposta?: { texto: string; ts: string; entregue: boolean; entregueTs?: string };
+  /** A última resposta do Pedro pelo painel (scripts/mestra/respostas.mjs); some com o --resolvido da sessão.
+      `textoEditado`: ele ajustou o texto da mensagem antes de aprovar. */
+  resposta?: { texto: string; ts: string; entregue: boolean; entregueTs?: string; textoEditado?: string };
+  /** Pedido de envio (relatar.mjs --mensagem): o texto COMPLETO que a sessão vai mandar, para o Pedro ler e aprovar. */
+  mensagem?: string;
+  /** Pedido de envio: para quem e por onde ("quem · canal"). */
+  para?: string;
+  /** Pedido de envio que veio sem o texto: a gaveta marca "texto não anexado". */
+  semTexto?: boolean;
+  /** Permissão do Claude Code (hook de Notification ou sessão esperando aprovação): só se aprova NA ABA da sessão.
+      O painel não responde (o servidor recusa) e mostra "Permissão pedida na aba". */
+  permissao?: boolean;
+  /** Nome da ferramenta que a sessão quer usar (quando a mensagem diz). */
+  ferramenta?: string;
+}
+
+/** Os estados de um pedido do Pedro à mestra (scripts/mestra/pedido.mjs): só andam para a frente. */
+export type EstadoPedidoPedro = 'enviado' | 'recebido' | 'andamento' | 'feito';
+
+/** Um pedido que o Pedro escreveu na caixa "Pedir à mestra" (pedidos-pedro.jsonl). `frente` vazia = a mestra decide. */
+export interface PedidoPedro {
+  id: string;
+  ts: string;
+  texto: string;
+  frente: string;
+  link?: string;
+  estado: EstadoPedidoPedro;
+  estadoTs: string;
+  /** A linha curta da mestra (em andamento / feito). */
+  resposta?: string;
+  respostaTs?: string;
 }
 
 /** Selo do bloco: "fazendo" = fazendo o que você pediu; "nao-executada" = sua resposta ainda não foi executada. */
@@ -104,6 +133,8 @@ export interface Mestra {
   frentes: FrenteMestra[];
   /** esperando = sem resposta ou vencido; respondidos = respondido há menos de 30 min, ainda não fechado. */
   painel: { esperando: PedidoMestra[]; respondidos?: PedidoMestra[]; sessoes: CartaoSessao[] };
+  /** Pedidos do Pedro à mestra dos últimos dias, o mais novo primeiro (servidor sem a caixa não manda). */
+  pedidos?: PedidoPedro[];
 }
 
 export interface Aberto {
@@ -148,15 +179,30 @@ export async function resolverPedido(id: string): Promise<void> {
 export const ATALHOS_RESPOSTA = ['manda', 'espera', 'depois da call'];
 export const RESPOSTA_MAX = 500;
 
-/** O Pedro responde um pedido; a sessão mestra entrega à sessão dona (respostas.mjs --vigiar). */
-export async function responderPedido(id: string, resposta: string): Promise<void> {
+export const MENSAGEM_MAX = 8000;
+
+/** O Pedro responde um pedido; a sessão mestra entrega à sessão dona (respostas.mjs --vigiar).
+    `textoEditado`: o texto da mensagem que ele ajustou na gaveta (só em pedido de envio com mensagem). */
+export async function responderPedido(id: string, resposta: string, textoEditado?: string): Promise<void> {
   const r = await fetch('/api/mestra/responder', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ id, resposta }),
+    body: JSON.stringify({ id, resposta, ...(textoEditado ? { texto_editado: textoEditado } : {}) }),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) throw new Error(j.error || r.statusText);
+}
+
+/** O Pedro pede algo à mestra (caixa "Pedir à mestra"); a mestra lê com respostas.mjs --vigiar. */
+export async function pedirAMestra(p: { texto: string; frente?: string; link?: string }): Promise<PedidoPedro> {
+  const r = await fetch('/api/mestra/pedido', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(p),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error || r.statusText);
+  return j.pedido;
 }
 
 export const ROTULO_ESTADO: Record<EstadoSessao, string> = {

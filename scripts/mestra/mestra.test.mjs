@@ -670,3 +670,226 @@ test('respostas: pedido pela mestra leva via, destino e fonte; o comum fica como
   const pm = R.montarResposta({ id: 'abc124', sessao: 'bbbb2222-x', frente: 'alfa', texto: 'p', pelaMestra: true, bloco: 'aaaa1111-x', fonte: 'CARD-1' }, 'Sim');
   assert.deepEqual([pm.via, pm.destino, pm.fonte, pm.sessao, pm.frente], ['mestra', 'aaaa1111-x', 'CARD-1', 'bbbb2222-x', 'alfa']);
 });
+
+/* ---------------- caixa "Pedir à mestra", pedido de envio com texto e permissão na aba (16/12/2026) ---------------- */
+
+const PD = await import('./pedido.mjs');
+const { ehPedidoDeEnvio, limparMensagem, MENSAGEM_MAX } = await import('./relatar.mjs');
+const { ferramentaDaPermissao } = await import('./painel.mjs');
+const { execFileSync } = await import('node:child_process');
+
+test('pedido: valida texto (1..2000), frente do mapa e link http(s)', () => {
+  const frentes = ['alfa', 'beta'];
+  assert.deepEqual(PD.limparPedido({ texto: '  Faz isso\r\ne aquilo  ' }), { texto: 'Faz isso\ne aquilo', frente: '', link: '' }, 'várias linhas valem; sem frente = a mestra decide');
+  assert.throws(() => PD.limparPedido({ texto: '   ' }), /vazio/);
+  assert.throws(() => PD.limparPedido({}), /inválido/);
+  assert.throws(() => PD.limparPedido({ texto: 'x'.repeat(2001) }), /2000/);
+  assert.equal(PD.limparPedido({ texto: 'x'.repeat(2000) }).texto.length, 2000);
+  assert.equal(PD.limparPedido({ texto: 'a', frente: 'alfa' }, { frentes }).frente, 'alfa');
+  assert.throws(() => PD.limparPedido({ texto: 'a', frente: 'nao-existe' }, { frentes }), /não está no MESTRA/);
+  assert.throws(() => PD.limparPedido({ texto: 'a', frente: '../x' }, { frentes }), /frente inválida/);
+  assert.throws(() => PD.limparPedido({ texto: 'a', frente: 'sem-frente' }, { frentes: ['sem-frente'] }), /frente inválida/);
+  assert.throws(() => PD.limparPedido({ texto: 'a', frente: 'alfa' }), /não está no MESTRA/, 'sem mapa não aceita frente');
+  assert.equal(PD.limparPedido({ texto: 'a', link: ' https://exemplo.test/x?y=1 ' }).link, 'https://exemplo.test/x?y=1');
+  for (const ruim of ['javascript:alert(1)', 'ftp://x.test/a', 'exemplo.test', 'https://a b.test', 'https://x.test/' + 'a'.repeat(500)])
+    assert.throws(() => PD.limparPedido({ texto: 'a', link: ruim }), /link/, ruim);
+});
+
+test('pedido: grava, o estado só anda para a frente e o texto da mestra vai embaixo', () => {
+  const arq = join(TMP, 'pedidos-1', 'pedidos-pedro.jsonl');
+  const t0 = new Date('2026-01-02T10:00:00Z');
+  const l = PD.gravarPedido({ texto: 'Revisa o card\ne manda', frente: 'alfa', link: 'https://exemplo.test/c' }, { arquivo: arq, agora: t0, id: 'abc123' });
+  assert.deepEqual(l, { id: 'abc123', ts: '2026-01-02T10:00:00.000Z', texto: 'Revisa o card\ne manda', frente: 'alfa', link: 'https://exemplo.test/c', estado: 'enviado' });
+  assert.match(PD.gravarPedido({ texto: 'outro', frente: '' }, { arquivo: arq, agora: new Date('2026-01-02T10:05:00Z') }).id, /^[0-9a-z]{6}$/);
+  assert.deepEqual(PD.lerPedidos(arq).map((p) => [p.id === 'abc123', p.estado, p.frente]), [[true, 'enviado', 'alfa'], [false, 'enviado', '']]);
+
+  assert.throws(() => PD.atualizarPedido('zzz999', 'recebido', '', { arquivo: arq }), /não encontrado/);
+  assert.throws(() => PD.atualizarPedido('abc123', 'andamento', '', { arquivo: arq }), /exige --texto/);
+  assert.throws(() => PD.atualizarPedido('abc123', 'enviado', '', { arquivo: arq }), /estado inválido/);
+  assert.equal(PD.atualizarPedido('abc123', 'recebido', '', { arquivo: arq, agora: new Date('2026-01-02T10:01:00Z') }).estado, 'recebido');
+  const a = PD.atualizarPedido('abc123', 'andamento', '  lendo o card\n agora ', { arquivo: arq, agora: new Date('2026-01-02T10:02:00Z') });
+  assert.deepEqual([a.estado, a.resposta, a.estadoTs, a.respostaTs], ['andamento', 'lendo o card agora', '2026-01-02T10:02:00.000Z', '2026-01-02T10:02:00.000Z']);
+  assert.throws(() => PD.atualizarPedido('abc123', 'recebido', '', { arquivo: arq }), /não volta/);
+  const f = PD.atualizarPedido('abc123', 'feito', 'respondido no card', { arquivo: arq, agora: new Date('2026-01-02T10:03:00Z') });
+  assert.deepEqual([f.estado, f.resposta, f.texto, f.link], ['feito', 'respondido no card', 'Revisa o card\ne manda', 'https://exemplo.test/c']);
+  assert.throws(() => PD.atualizarPedido('abc123', 'feito', 'de novo', { arquivo: arq }), /já está feito/);
+});
+
+test('pedido: a linha do vigia tem formato fixo, uma linha, texto até 300 e link no fim', () => {
+  assert.equal(PD.linhaPedido({ id: 'abc123', frente: 'alfa', texto: 'Faz isso' }), 'PEDIDO abc123 alfa :: Faz isso');
+  assert.equal(PD.linhaPedido({ id: 'abc123', frente: '', texto: 'a mestra decide' }), 'PEDIDO abc123 - :: a mestra decide');
+  const l = PD.linhaPedido({ id: 'abc123', frente: 'beta', texto: 'primeira\n\nsegunda   linha ' + 'z'.repeat(400) });
+  assert.match(l, /^PEDIDO abc123 beta :: primeira segunda linha z+…$/);
+  assert.equal(l.includes('\n'), false);
+  assert.equal(l.slice('PEDIDO abc123 beta :: '.length).length, PD.LINHA_VIGIA_MAX);
+  assert.equal(PD.linhaPedido({ id: 'abc123', frente: 'alfa', texto: 'olha isto', link: 'https://exemplo.test/x' }), 'PEDIDO abc123 alfa :: olha isto [link: https://exemplo.test/x]');
+});
+
+test('pedido.mjs (CLI): --recebido, --andamento, --feito, --ver e --abertos mudam o arquivo; erro sai com código 1', () => {
+  const estado = join(TMP, 'estado-cli');
+  const arq = join(estado, 'mestra', 'pedidos-pedro.jsonl');
+  PD.gravarPedido({ texto: 'pedido pela CLI', frente: 'alfa' }, { arquivo: arq, id: 'cli001' });
+  const cli = (...args) => execFileSync(process.execPath, [join(import.meta.dirname, 'pedido.mjs'), ...args], { env: { ...process.env, SINAPSE_ESTADO: estado }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const falha = (...args) => {
+    try {
+      cli(...args);
+    } catch (e) {
+      return String(e.stderr);
+    }
+    return '';
+  };
+  assert.match(cli('--recebido', 'cli001'), /^a mestra recebeu: cli001/);
+  assert.equal(PD.lerPedidos(arq)[0].estado, 'recebido');
+  assert.match(cli('--andamento', 'cli001', '--texto', 'lendo o card'), /^em andamento: cli001 · lendo o card/);
+  assert.match(falha('--andamento', 'cli001'), /exige --texto/);
+  assert.match(falha('--recebido', 'cli001'), /não volta/);
+  assert.match(falha('--feito', '../x', '--texto', 'x'), /falta o id/);
+  assert.match(falha('--feito', 'nada99', '--texto', 'x'), /não encontrado/);
+  assert.equal(JSON.parse(cli('--ver', 'cli001')).resposta, 'lendo o card');
+  assert.deepEqual(JSON.parse(cli('--abertos')).map((p) => p.id), ['cli001']);
+  assert.match(cli('--feito', 'cli001', '--texto', 'respondido no card'), /^feito: cli001 · respondido no card/);
+  assert.deepEqual(JSON.parse(cli('--abertos')), []);
+  assert.match(falha(), /uso:/);
+});
+
+test('respostas.mjs --vigiar: pedido do Pedro vira linha PEDIDO (os já recebidos não), sem quebrar a linha RESPOSTA', async () => {
+  const estado = join(TMP, 'estado-vigia-pedidos');
+  const arq = join(estado, 'mestra', 'pedidos-pedro.jsonl');
+  const resp = join(estado, 'mestra', 'respostas.jsonl');
+  PD.gravarPedido({ texto: 'de antes, ainda não recebido', frente: 'alfa' }, { arquivo: arq, id: 'old001', agora: new Date('2026-01-02T10:00:00Z') });
+  PD.gravarPedido({ texto: 'de antes, já recebido', frente: '' }, { arquivo: arq, id: 'old002', agora: new Date('2026-01-02T10:01:00Z') });
+  PD.atualizarPedido('old002', 'recebido', '', { arquivo: arq });
+  const filho = spawn(process.execPath, [join(import.meta.dirname, 'respostas.mjs'), '--vigiar', '--intervalo', '200'], {
+    env: { ...process.env, SINAPSE_ESTADO: estado },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let saida = '';
+  filho.stdout.on('data', (d) => (saida += d));
+  const esperar = async (pred, ms = 5000) => {
+    const fim = Date.now() + ms;
+    while (!pred() && Date.now() < fim) await new Promise((r) => setTimeout(r, 50));
+  };
+  try {
+    await esperar(() => saida.includes('old001'));
+    PD.gravarPedido({ texto: 'novo\ncom duas linhas', frente: 'beta', link: 'https://exemplo.test/n' }, { arquivo: arq, id: 'new003' });
+    R.gravarResposta({ ts: '2026-01-02T10:00:02.000Z', pedido_id: 'ccc333', sessao: 's-v', sessao_nome: '', conta: '', frente: 'alfa', pergunta: 'Mando?', resposta: 'Sim', entregue: false, texto_editado: 'texto ajustado' }, resp);
+    await esperar(() => saida.includes('new003') && saida.includes('ccc333'));
+    assert.equal(filho.exitCode, null, 'segue rodando');
+    const linhas = saida.trim().split(/\r?\n/);
+    assert.equal(linhas[0], 'PEDIDO old001 alfa :: de antes, ainda não recebido');
+    assert.deepEqual(linhas.slice(1).sort(), [
+      'PEDIDO new003 beta :: novo com duas linhas [link: https://exemplo.test/n]',
+      'RESPOSTA ccc333 alfa s-v [editado] :: Mando? => Sim',
+    ]);
+    assert.equal(linhas.length, 3, 'old002 já foi recebido: não sai');
+    // o mesmo pedido não sai duas vezes quando o arquivo muda de novo
+    PD.atualizarPedido('new003', 'recebido', '', { arquivo: arq });
+    await new Promise((r) => setTimeout(r, 600));
+    assert.equal(saida.trim().split(/\r?\n/).length, 3);
+  } finally {
+    filho.kill();
+  }
+});
+
+test('pedido de envio: --mensagem/--mensagem-texto + --para guardam o texto inteiro; sem texto avisa e marca semTexto', () => {
+  const agora = new Date('2026-01-02T12:00:00Z');
+  const fake = (arq) => ({ 'msg.md': 'Oi, Fulano!\r\n\r\nSegue o orçamento.\n\nAbraço' }[arq] ?? (() => { throw new Error('--mensagem: arquivo não encontrado: ' + arq); })());
+  const mont = (args, extra = {}) => montarRelato(lerArgs(args), { mapa, conta: 'conta2', agora, env: { CLAUDE_CODE_SESSION_ID: 'aaaa1111-x' }, lerArquivo: fake, ...extra });
+  const ok = mont(['--frente', 'alfa', '--fonte', 'CARD-1', '--precisa', 'Mando ao Fulano?', '--mensagem', 'msg.md', '--para', 'Fulano · WhatsApp']);
+  assert.equal(ok.aviso, '');
+  assert.deepEqual(ok.ev.precisa[0].mensagem, 'Oi, Fulano!\n\nSegue o orçamento.\n\nAbraço', 'guarda as quebras de linha');
+  assert.equal(ok.ev.precisa[0].para, 'Fulano · WhatsApp');
+  assert.equal(ok.ev.precisa[0].semTexto, undefined);
+
+  const txt = mont(['--frente', 'alfa', '--precisa', 'Posso enviar?', '--mensagem-texto', 'Texto direto', '--para', 'Beltrano · e-mail']);
+  assert.equal(txt.ev.precisa[0].mensagem, 'Texto direto');
+
+  // pedido de envio sem texto: avisa e marca; pergunta que não é de envio fica como era
+  const sem = mont(['--frente', 'alfa', '--precisa', 'Mando o rascunho?']);
+  assert.equal(sem.ev.precisa[0].semTexto, true);
+  assert.equal(sem.ev.precisa[0].mensagem, undefined);
+  assert.match(sem.aviso, /pedido de envio sem texto/);
+  assert.match(sem.aviso, /--mensagem/);
+  const soPara = mont(['--frente', 'alfa', '--precisa', 'Pode seguir?', '--para', 'Fulano · WhatsApp']);
+  assert.equal(soPara.ev.precisa[0].semTexto, true, '--para sem mensagem também é envio sem texto');
+  const comum = mont(['--frente', 'alfa', '--fonte', 'CARD-1', '--precisa', 'Pode seguir com a opção B?']);
+  assert.equal(comum.ev.precisa[0].semTexto, undefined);
+  assert.equal(comum.aviso, '');
+  const semPara = mont(['--frente', 'alfa', '--fonte', 'x', '--precisa', 'Mando?', '--mensagem-texto', 'oi']);
+  assert.match(semPara.aviso, /falta --para/);
+
+  // erros: arquivo que não existe, mensagem grande, contagem, flag sem valor, mensagem sem precisa
+  assert.throws(() => mont(['--frente', 'alfa', '--precisa', 'Mando?', '--mensagem', 'nao-existe.md']), /não encontrado/);
+  assert.throws(() => mont(['--frente', 'alfa', '--precisa', 'Mando?', '--mensagem-texto', 'x'.repeat(MENSAGEM_MAX + 1)]), /passa de 8000/);
+  assert.equal(limparMensagem('y'.repeat(MENSAGEM_MAX)).length, MENSAGEM_MAX);
+  assert.throws(() => mont(['--frente', 'alfa', '--precisa', 'Mando um?', '--precisa', 'Mando dois?', '--mensagem-texto', 'só uma']), /uma --mensagem por --precisa/);
+  assert.throws(() => mont(['--frente', 'alfa', '--agora', 'x', '--mensagem-texto', 'solta']), /junto com --precisa/);
+  assert.throws(() => mont(['--frente', 'alfa', '--precisa', 'Mando?', '--mensagem']), /falta o arquivo/);
+  assert.throws(() => mont(['--frente', 'alfa', '--precisa', 'Mando?', '--mensagem', 'msg.md', '--mensagem-texto', 'x']), /não os dois/);
+  const dois = mont(['--frente', 'alfa', '--fonte', 'x', '--precisa', 'Mando um?', '--precisa', 'Mando dois?', '--mensagem-texto', 'um', '--mensagem-texto', 'dois', '--para', 'Fulano · WhatsApp']);
+  assert.deepEqual(dois.ev.precisa.map((p) => [p.mensagem, p.para]), [['um', 'Fulano · WhatsApp'], ['dois', 'Fulano · WhatsApp']]);
+
+  assert.deepEqual(['Mando ao Valdir?', 'Posso postar no canal?', 'Publico a nota?', 'Respondo o card?'].map(ehPedidoDeEnvio), [true, true, true, true]);
+  assert.deepEqual(['Pode seguir?', 'O repo é público, subo?', 'Qual opção?'].map(ehPedidoDeEnvio), [false, false, false]);
+});
+
+test('painel: pedido de envio leva mensagem, destino e semTexto; resposta editada volta no pedido e no vigia', () => {
+  const agora = new Date(2026, 0, 2, 15, 0).getTime();
+  const rel = (args, min) => montarRelato(lerArgs(args), { mapa, conta: 'x', agora: new Date(agora - min * 60000), env: {}, lerArquivo: () => '' }).ev;
+  const a = rel(['--frente', 'alfa', '--sessao', 'aaaa1111-x', '--precisa', 'Mando ao Fulano?', '--mensagem-texto', 'Oi, Fulano.\n\nTudo bem?', '--para', 'Fulano · WhatsApp'], 20);
+  const b = rel(['--frente', 'beta', '--sessao', 'bbbb2222-x', '--precisa', 'Posto no canal?'], 15);
+  const p0 = painel(mapa, [a, b], [], { agora });
+  const pa = p0.esperando.find((p) => p.id === a.precisa[0].id);
+  const pb = p0.esperando.find((p) => p.id === b.precisa[0].id);
+  assert.deepEqual([pa.mensagem, pa.para, pa.semTexto], ['Oi, Fulano.\n\nTudo bem?', 'Fulano · WhatsApp', undefined]);
+  assert.deepEqual([pb.mensagem, pb.para, pb.semTexto], [undefined, undefined, true]);
+
+  // o Pedro edita e aprova: texto_editado só vale se mudou, e só em pedido com mensagem
+  assert.equal(R.limparTextoEditado(pa, 'Oi, Fulano.\r\n\r\nTudo bem?'), '', 'igual ao original não conta como edição');
+  assert.equal(R.limparTextoEditado(pa, '  Oi, Fulano!\n\nTudo ótimo?  '), 'Oi, Fulano!\n\nTudo ótimo?');
+  assert.equal(R.limparTextoEditado(pa, undefined), '');
+  assert.throws(() => R.limparTextoEditado(pb, 'qualquer'), /não tem mensagem/);
+  assert.throws(() => R.limparTextoEditado(pa, 'x'.repeat(MENSAGEM_MAX + 1)), /passa de 8000/);
+  assert.throws(() => R.limparTextoEditado(pa, '   '), /vazia/);
+  const linha = R.montarResposta(pa, 'Sim', { agora: new Date(agora - 5 * 60000), textoEditado: 'Oi, Fulano!\n\nTudo ótimo?' });
+  assert.equal(linha.texto_editado, 'Oi, Fulano!\n\nTudo ótimo?');
+  assert.equal(R.montarResposta(pa, 'Sim', { textoEditado: 'Oi, Fulano.\n\nTudo bem?' }).texto_editado, undefined);
+  assert.match(R.linhaVigia(linha), /^RESPOSTA \S+ alfa aaaa1111-x \[editado\] :: Mando ao Fulano\? => Sim$/);
+  assert.match(R.linhaVigia({ ...linha, via: 'mestra' }), / \[pela-mestra\] \[editado\] :: /);
+  assert.doesNotMatch(R.linhaVigia({ ...linha, texto_editado: undefined }), /editado/);
+  const p1 = painel(mapa, [a, b], [], { agora, respostas: [linha] });
+  const resp = [...p1.esperando, ...p1.respondidos].find((p) => p.id === pa.id).resposta;
+  assert.equal(resp.textoEditado, 'Oi, Fulano!\n\nTudo ótimo?');
+  assert.equal(R.anexarRespostas([pa], [linha])[0].resposta.textoEditado, 'Oi, Fulano!\n\nTudo ótimo?');
+
+  // respostas.mjs --texto <id> imprime só o texto editado (a última resposta vale)
+  const estado = join(TMP, 'estado-texto');
+  R.gravarResposta(linha, join(estado, 'mestra', 'respostas.jsonl'));
+  const cli = (...args) => execFileSync(process.execPath, [join(import.meta.dirname, 'respostas.mjs'), ...args], { env: { ...process.env, SINAPSE_ESTADO: estado }, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  assert.equal(cli('--texto', pa.id), 'Oi, Fulano!\n\nTudo ótimo?\n');
+  R.gravarResposta({ ...linha, ts: new Date(agora).toISOString(), resposta: 'Não', texto_editado: undefined }, join(estado, 'mestra', 'respostas.jsonl'));
+  assert.throws(() => cli('--texto', pa.id), /Command failed/, 'a última resposta não editou: não há texto editado');
+});
+
+test('permissão pedida na aba: hook e sessão viva viram pedido com a ferramenta, e o painel não responde', () => {
+  const agora = new Date(2026, 0, 2, 15, 0).getTime();
+  const ts = (min) => new Date(agora - min * 60000).toISOString();
+  const eventos = [
+    { ts: ts(30), sessao: 'aaaa1111-x', tipo: 'inicio', origem: 'hook', frente: 'alfa', titulo: 'Alfa · Pacote' },
+    { ts: ts(5), sessao: 'aaaa1111-x', tipo: 'espera-ok', origem: 'hook', frente: 'alfa', texto: 'Claude needs your permission to use Bash' },
+  ];
+  const p = painel(mapa, eventos, [{ sessionId: 'bbbb2222-x', name: 'Beta viva', status: 'waiting', waitingFor: 'approve the permission to use Edit' }], { agora });
+  const hook = p.esperando.find((x) => x.origem === 'hook');
+  assert.deepEqual([hook.permissao, hook.ferramenta, hook.texto], [true, 'Bash', 'Pedido de permissão: Claude needs your permission to use Bash']);
+  const viva = p.esperando.find((x) => x.origem === 'viva');
+  assert.deepEqual([viva.permissao, viva.ferramenta], [true, 'Edit']);
+  assert.equal(ferramentaDaPermissao('Claude is waiting for your input'), '');
+  assert.equal(ferramentaDaPermissao('Claude needs your permission to use mcp__x__y.'), 'mcp__x__y');
+  // o pedido de relato (precisa) NÃO é permissão
+  const r = painel(mapa, [montarRelato(lerArgs(['--frente', 'alfa', '--sessao', 'aaaa1111-x', '--precisa', 'Pode seguir?']), { mapa, conta: 'x', agora: new Date(agora), env: {} }).ev], [], { agora });
+  assert.equal(r.esperando[0].permissao, undefined);
+  // quem responder permissão pelo painel recebe recusa (o servidor devolve 400 com esta mensagem)
+  assert.throws(() => R.montarResposta(hook, 'Sim'), /aba da sessão/);
+  assert.throws(() => R.montarResposta(viva, 'Sim'), /aba da sessão/);
+  assert.doesNotThrow(() => R.montarResposta(r.esperando[0], 'Sim'));
+});

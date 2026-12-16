@@ -30,6 +30,16 @@ export const COLUNAS: Coluna[] = ['esperando', 'andando', 'parado'];
 export const COR_VENCIDO = '#A8885C';
 /** Verde do "você respondeu" (o mesmo do Andando). */
 export const COR_RESPONDIDO = COR_ESTADO.andando;
+/** Pedido de permissão do Claude Code: só se aprova na aba da sessão (o painel não responde). */
+export const ROTULO_PERMISSAO = 'Permissão pedida na aba';
+export const DICA_PERMISSAO = 'aprove na própria aba';
+/** "Permissão pedida na aba · Bash" (todo pedido do bloco é permissão) ou "2 permissões na aba". */
+export function seloDePermissao(b: { pedidos: unknown[]; permissao: { total: number; ferramentas: string[] } }): string {
+  const { total, ferramentas } = b.permissao;
+  if (!total) return '';
+  if (total === b.pedidos.length) return ROTULO_PERMISSAO + (ferramentas.length ? ' · ' + ferramentas.join(', ') : '');
+  return `${total} ${total === 1 ? 'permissão' : 'permissões'} na aba`;
+}
 export const ROTULO_SELO: Record<Exclude<SeloSessao, ''>, string> = {
   fazendo: 'fazendo o que você pediu',
   'nao-executada': 'sua resposta ainda não foi executada',
@@ -78,6 +88,8 @@ export interface BlocoQuadro {
   vencido: boolean;
   /** quantos dos pedidos do bloco (esperando + respondidos) a mestra abriu em nome desta frente: selo "pela mestra" */
   pelaMestra: number;
+  /** permissões do Claude Code que esperam no bloco (só se aprovam na aba da sessão): quantas e quais ferramentas */
+  permissao: { total: number; ferramentas: string[] };
 }
 
 /** Agrupa as sessões do painel nas 3 colunas. Pedido respondido não conta como "esperando você": a sessão
@@ -95,7 +107,12 @@ export function colunasDoQuadro(painel: PainelVistas): Record<Coluna, BlocoQuadr
         ? 'andando'
         : colunaDoEstado(s.estado === 'esperando' ? 'parada' : s.estado);
     const vencido = pedidos.length > 0 && pedidos.every((p) => p.situacao === 'vencido');
-    out[col].push({ sessao: s, pedidos, respondidos, vencido, pelaMestra: [...pedidos, ...respondidos].filter((p) => p.pelaMestra).length });
+    const permissoes = pedidos.filter((p) => p.permissao);
+    out[col].push({
+      sessao: s, pedidos, respondidos, vencido,
+      pelaMestra: [...pedidos, ...respondidos].filter((p) => p.pelaMestra).length,
+      permissao: { total: permissoes.length, ferramentas: [...new Set(permissoes.map((p) => p.ferramenta || '').filter(Boolean))] },
+    });
   }
   const ms = (t: string) => Date.parse(t || '') || 0;
   const maisAntigo = (b: BlocoQuadro) => Math.min(...b.pedidos.map((p) => ms(p.ts)));

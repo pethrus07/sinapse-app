@@ -2,14 +2,18 @@
 //
 // Entra: mapa, eventos (hook + relato, em ordem) e vivas (`claude agents --json`). Sai:
 //   esperando:  [{ id, frente, frenteNome, sessao, sessaoNome, conta, bloco, blocoConta, fonte, pelaMestra,
-//                  texto, inteiro, ts, origem, situacao, resposta? }] o que espera o Pedro: pedido sem
+//                  texto, inteiro, ts, origem, situacao, resposta?, mensagem?, para?, semTexto? }] o que espera o Pedro: pedido sem
 //                  resposta (situacao "aberto") e pedido
 //                  respondido há mais de 30 min que a sessão não fechou ("vencido"), mais antigo primeiro
 //   respondidos: [mesmo formato, situacao "respondido"] o Pedro respondeu há menos de 30 min e a sessão
 //                  ainda não fechou com --resolvido: não conta como "esperando você"
 //   sessoes:    [{ sessao, nome, titulo, frente, frenteNome, conta, viva, estado, selo, agora,
 //                  agoraInteiro, feitoHoje: [{ texto, inteiro, ts, resposta?, respostaTs? }], ultimoTs, discreta }]
-//   (resposta = { texto, ts, entregue, entregueTs }: a última de respostas.jsonl para o pedido)
+//   (resposta = { texto, ts, entregue, entregueTs, textoEditado? }: a última de respostas.jsonl para o pedido)
+//   pedido de PERMISSÃO (hook de Notification ou sessão viva esperando aprovação): `permissao: true` e `ferramenta` (o nome
+//   da ferramenta que a sessão quer usar). Só se aprova na aba da sessão: o painel não o responde (o servidor recusa).
+//   pedido de envio (relatar.mjs --mensagem/--para): `mensagem` = o texto inteiro para o Pedro aprovar na gaveta,
+//   `para` = quem · canal; `semTexto` = pedia para mandar algo e veio sem o texto ("texto não anexado")
 //
 // Formatos aceitos (todos convivem no mesmo eventos.jsonl):
 //   relato novo   { origem: "relato", estado, agora, feito: [], precisa: [{ id, texto, inteiro }] }
@@ -74,6 +78,19 @@ export function nomeCurto(titulo) {
   const i = t.indexOf(' · ');
   return i > 0 && t.slice(i + 3).trim() ? t.slice(i + 3).trim() : t;
 }
+
+/** "Claude needs your permission to use Bash" -> "Bash" (vazio quando a mensagem não diz a ferramenta). */
+export function ferramentaDaPermissao(texto) {
+  const m = /\b(?:to use|para usar|usar)\s+(.+?)\s*[.:]?\s*$/i.exec(String(texto || '').replace(/\s+/g, ' ').trim());
+  return m ? truncar(m[1], 60) : '';
+}
+
+/** Os campos de um pedido de envio (texto, destino e a marca "sem texto") que passam do relato para o painel. */
+const envioDe = (p) => ({
+  ...(p.mensagem ? { mensagem: p.mensagem } : {}),
+  ...(p.para ? { para: p.para } : {}),
+  ...(p.semTexto ? { semTexto: true } : {}),
+});
 
 export function painel(mapa, eventos, vivas = [], { agora = Date.now(), respostas = [] } = {}) {
   const frentes = mapa?.frentes || [];
@@ -146,7 +163,7 @@ export function painel(mapa, eventos, vivas = [], { agora = Date.now(), resposta
         if (p && p.id)
           abertos.set(p.id, {
             sessao: chave, frente: ev.frente, ts: ev.ts, id: p.id, texto: p.texto, inteiro: p.inteiro || '',
-            fonte: p.fonte || '', origem: ev.estado ? 'relato' : 'relato-antigo', pelaMestra: true,
+            fonte: p.fonte || '', origem: ev.estado ? 'relato' : 'relato-antigo', pelaMestra: true, ...envioDe(p),
           });
       continue;
     }
@@ -163,7 +180,7 @@ export function painel(mapa, eventos, vivas = [], { agora = Date.now(), resposta
         if (hoje)
           (ev.feito || []).forEach((t, i) => s.feitoHoje.push({ texto: t, inteiro: ev.feitoInteiro?.[i] || '', ts: ev.ts }));
         for (const p of ev.precisa || [])
-          if (p && p.id) abertos.set(p.id, { ...base, id: p.id, texto: p.texto, inteiro: p.inteiro || '', fonte: p.fonte || '', origem: 'relato' });
+          if (p && p.id) abertos.set(p.id, { ...base, id: p.id, texto: p.texto, inteiro: p.inteiro || '', fonte: p.fonte || '', origem: 'relato', ...envioDe(p) });
       } else {
         const curta = linhaCurta(ev.texto);
         const travou = ev.tipo === 'travou';
@@ -186,7 +203,7 @@ export function painel(mapa, eventos, vivas = [], { agora = Date.now(), resposta
       if (ev.tipo === 'espera-ok') {
         const c = linhaCurta('Pedido de permissão' + (ev.texto ? ': ' + ev.texto : ''));
         const id = idPedido(chave, ev.ts, 'hook');
-        abertos.set(id, { ...base, id, texto: c.texto, inteiro: c.inteiro || '', origem: 'hook' });
+        abertos.set(id, { ...base, id, texto: c.texto, inteiro: c.inteiro || '', origem: 'hook', permissao: true, ferramenta: ferramentaDaPermissao(ev.texto) });
       }
     }
   }
@@ -204,7 +221,10 @@ export function painel(mapa, eventos, vivas = [], { agora = Date.now(), resposta
     const temPedido = [...abertos.values()].some((p) => p.sessao === s.sessao);
     if (!temPedido && /permiss|aprova|approv/i.test(s.viva.esperando)) {
       const id = idPedido(s.sessao, 'viva');
-      abertos.set(id, { sessao: s.sessao, frente: s.frente, ts: new Date(agora).toISOString(), id, texto: 'Pedido de permissão', inteiro: '', origem: 'viva' });
+      abertos.set(id, {
+        sessao: s.sessao, frente: s.frente, ts: new Date(agora).toISOString(), id, texto: 'Pedido de permissão', inteiro: '', origem: 'viva',
+        permissao: true, ferramenta: ferramentaDaPermissao(s.viva.esperando),
+      });
     }
   }
 
@@ -240,7 +260,7 @@ export function painel(mapa, eventos, vivas = [], { agora = Date.now(), resposta
       p.situacao = 'aberto';
       continue;
     }
-    p.resposta = { texto: r.resposta, ts: r.ts, entregue: !!r.entregue, entregueTs: r.entregue_ts || '' };
+    p.resposta = { texto: r.resposta, ts: r.ts, entregue: !!r.entregue, entregueTs: r.entregue_ts || '', ...(r.texto_editado ? { textoEditado: r.texto_editado } : {}) };
     p.situacao = agora - Date.parse(r.ts) > RESPOSTA_VENCE_MS ? 'vencido' : 'respondido';
   }
   const todosDa = (chave) => [...abertos.values()].filter((p) => p.bloco === chave);

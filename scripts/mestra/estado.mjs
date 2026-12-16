@@ -8,6 +8,7 @@ import { lerMapa, lerEventos, vivasDasContas, retrato, pedidoDeFora, DIAS_PAINEL
 import { lerArgs } from './relatar.mjs';
 import { painel } from './painel.mjs';
 import { lerRespostas } from './respostas.mjs';
+import { lerPedidos, pedidosRecentes, ROTULO_PEDIDO } from './pedido.mjs';
 
 /** Tudo o que o painel precisa, num objeto só (também usado pelo GET /api/mestra). */
 export function coletar({ dias = DIAS_PAINEL, vivas, vault } = {}) {
@@ -18,7 +19,9 @@ export function coletar({ dias = DIAS_PAINEL, vivas, vault } = {}) {
   const v = vivas ?? vivasDasContas(mapa);
   // as respostas do Pedro pelo painel mudam a situação do pedido (respondido / vencido) e o "feito hoje"
   const p = painel(mapa, eventos, v, { respostas: lerRespostas() });
-  return { geradoEm: new Date().toISOString(), dias, mapa, eventos, vivas: v, frentes: retrato(mapa, eventos, v), painel: p };
+  // pedidos do Pedro à mestra (caixa "Pedir à mestra"), com o estado que a mestra deu a cada um
+  const pedidos = pedidosRecentes(lerPedidos(), { dias });
+  return { geradoEm: new Date().toISOString(), dias, mapa, eventos, vivas: v, frentes: retrato(mapa, eventos, v), painel: p, pedidos };
 }
 
 const quando = (ts) => {
@@ -31,12 +34,18 @@ const quando = (ts) => {
 };
 
 /** Retrato curto (o mesmo do painel): o que espera o Pedro e uma linha por sessão de hoje. */
-export function textoPainel(p) {
+export function textoPainel(p, pedidos = []) {
   const l = [];
+  const abertos = pedidos.filter((x) => x.estado !== 'feito');
+  if (abertos.length) {
+    l.push('PEDIDOS DO PEDRO À MESTRA');
+    for (const x of abertos) l.push(`  [${x.id}] ${ROTULO_PEDIDO[x.estado]} · ${x.frente || 'a mestra decide'}: ${x.texto.replace(/\s+/g, ' ').slice(0, 100)}  (${quando(x.ts)})`);
+    l.push('');
+  }
   if (p.esperando.length) {
     l.push('ESPERANDO VOCÊ');
     for (const e of p.esperando) {
-      l.push(`  [${e.id}] ${e.frenteNome}: ${e.texto}  (${quando(e.ts)})${e.pelaMestra ? ' · pela mestra' : ''}${e.fonte ? ' · fonte: ' + e.fonte : ''}`);
+      l.push(`  [${e.id}] ${e.frenteNome}: ${e.texto}  (${quando(e.ts)})${e.pelaMestra ? ' · pela mestra' : ''}${e.fonte ? ' · fonte: ' + e.fonte : ''}${e.mensagem ? ' · mensagem de ' + e.mensagem.length + ' caracteres' + (e.para ? ' para ' + e.para : '') : e.semTexto ? ' · TEXTO NÃO ANEXADO' : ''}`);
       if (e.resposta) l.push(`         respondido ${quando(e.resposta.ts)}, ainda não executado${e.resposta.entregue ? ' (entregue)' : ''}: ${e.resposta.texto}`);
     }
     l.push('');
@@ -80,7 +89,7 @@ if (direto) {
     if (a.json === 'true') console.log(JSON.stringify({ ...r, frentes }, null, 2));
     else {
       console.log(`Mestra · ${r.eventos.length} eventos em ${r.dias} dias · ${r.vivas.length} sessões vivas\n`);
-      console.log(a.frentes === 'true' ? texto(frentes) || '(nada)' : textoPainel(r.painel) || '(nada hoje)');
+      console.log(a.frentes === 'true' ? texto(frentes) || '(nada)' : textoPainel(r.painel, r.pedidos) || '(nada hoje)');
     }
   } catch (e) {
     console.error('estado: ' + e.message);

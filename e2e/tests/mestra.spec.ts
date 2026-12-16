@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test'
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { execFileSync } from 'node:child_process'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { join } from 'node:path'
 
 // Aba Sessões de #/frentes (sessão mestra). Roda na CÓPIA do vault (playwright.config.ts): o mapa é o
@@ -542,3 +542,295 @@ for (const vista of ['quadro', 'mapa', 'linha'] as const) {
     }
   })
 }
+
+/* ---------- Pedir à mestra (botão + gaveta), pedido de envio com texto e permissão pedida na aba (16/12/2026) ---------- */
+
+const SCRIPTS = () => join(process.cwd(), '..', 'scripts', 'mestra')
+const ESTADO = () => join(TMP, 'estado')
+const ambiente = (extra: Record<string, string> = {}) => ({
+  ...process.env, VAULT_PATH: VAULT, SINAPSE_ESTADO: ESTADO(), SINAPSE_MESTRA_SEM_POST: '1', SINAPSE_MESTRA_SEM_AVISO: '1',
+  SINAPSE_MESTRA_AGENTES: join(TMP, 'mestra-agentes.json'), ...extra,
+})
+const rodar = (script: string, args: string[], extra: Record<string, string> = {}) => {
+  const r = spawnSync(process.execPath, [join(SCRIPTS(), script), ...args], { env: ambiente(extra), encoding: 'utf8' })
+  return { status: r.status as number, out: String(r.stdout || ''), err: String(r.stderr || '') }
+}
+const lerJsonl = (arq: string) => readFileSync(arq, 'utf8').split('\n').filter((l) => l.trim()).map((l) => JSON.parse(l))
+const atualizarTela = (page: any) => page.evaluate(() => window.dispatchEvent(new Event('focus')))
+let idPrimeiroPedido = ''
+
+test('API: pedido do Pedro valida texto, frente, link e só aceita JSON de origem local; GET /api/mestra traz os pedidos', async ({ request }) => {
+  const arq = join(ESTADO(), 'mestra', 'pedidos-pedro.jsonl')
+  expect((await request.post('/api/mestra/pedido', { data: { texto: '   ' } })).status()).toBe(400)
+  expect((await request.post('/api/mestra/pedido', { data: {} })).status()).toBe(400)
+  expect((await request.post('/api/mestra/pedido', { data: { texto: 'x'.repeat(2001) } })).status()).toBe(400)
+  expect((await request.post('/api/mestra/pedido', { data: { texto: 'ok', frente: 'nao-existe-aqui' } })).status()).toBe(400)
+  expect((await request.post('/api/mestra/pedido', { data: { texto: 'ok', frente: '../x' } })).status()).toBe(400)
+  expect((await request.post('/api/mestra/pedido', { data: { texto: 'ok', link: 'javascript:alert(1)' } })).status()).toBe(400)
+  const texto = await request.post('/api/mestra/pedido', { headers: { 'content-type': 'text/plain' }, data: JSON.stringify({ texto: 'ok' }) })
+  expect(texto.status()).toBe(403)
+  expect(existsSync(arq)).toBe(false) // nenhuma recusa gravou nada
+  const r = await request.post('/api/mestra/pedido', { data: { texto: 'Pedido falso de API\ncom duas linhas', frente: frentes[0].id, link: 'https://exemplo.test/card/1' } })
+  expect(r.status()).toBe(200)
+  const j = await r.json()
+  expect(j.pedido).toMatchObject({ texto: 'Pedido falso de API\ncom duas linhas', frente: frentes[0].id, link: 'https://exemplo.test/card/1', estado: 'enviado' })
+  expect(j.pedido.id).toMatch(/^[0-9a-z]{6}$/)
+  idPrimeiroPedido = j.pedido.id
+  const g = await (await request.get('/api/mestra')).json()
+  expect(g.pedidos).toHaveLength(1)
+  expect(g.pedidos[0]).toMatchObject({ id: idPrimeiroPedido, estado: 'enviado', frente: frentes[0].id })
+  expect(lerJsonl(arq)).toHaveLength(1)
+})
+
+test('Pedir à mestra: só um botão compacto no topo das três vistas; abre a gaveta, envia com Enter, lista e muda de estado pela CLI', async ({ page }) => {
+  const erros: string[] = []
+  page.on('pageerror', (e) => erros.push(String(e)))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const arq = join(ESTADO(), 'mestra', 'pedidos-pedro.jsonl')
+  const botao = page.getByTestId('pedir-mestra-botao')
+  const gaveta = page.getByTestId('pedir-mestra')
+
+  // as três vistas têm o botão; nenhuma mostra o campo nem a lista antes de abrir
+  for (const rota of ['/#/frentes/sessoes', '/#/frentes/sessoes/mapa', '/#/frentes/sessoes/linha']) {
+    await page.goto(rota)
+    await expect(botao).toBeVisible()
+    await expect(botao).toContainText('Pedir à mestra')
+    await expect(page.getByRole('textbox', { name: 'Pedir à mestra' })).toHaveCount(0)
+    await expect(page.getByTestId('pedidos-pedro')).toHaveCount(0)
+    // compacto: poucos pixels de altura e de largura
+    const caixa = (await botao.boundingBox())!
+    expect(caixa.height).toBeLessThan(60)
+    expect(caixa.width).toBeLessThan(260)
+  }
+  await page.goto('/#/frentes/sessoes')
+  // o pedido da API (teste anterior) está em aberto: contador discreto
+  await expect(page.getByTestId('pedir-mestra-conta')).toHaveText('1')
+  await expect(botao).toHaveAccessibleName('Pedir à mestra, 1 pedido em aberto')
+  await page.screenshot({ path: `${SHOTS}/36-mestra-pedir-botao.png` })
+
+  // abre; o cursor já está no campo; a lista fica DENTRO da gaveta
+  await botao.click()
+  await expect(gaveta).toBeVisible()
+  const campo = page.getByRole('textbox', { name: 'Pedir à mestra' })
+  await expect(campo).toBeFocused()
+  const lista = gaveta.getByTestId('pedidos-pedro')
+  await expect(lista.getByTestId('pedido-pedro')).toHaveCount(1)
+  await expect(lista.getByTestId('pedido-pedro-texto')).toHaveText('Pedido falso de API com duas linhas')
+  await expect(lista.getByTestId('pedido-pedro-estado')).toHaveText('enviado')
+  await expect(gaveta.getByRole('combobox', { name: 'Frente do pedido' }).locator('option')).toHaveCount(frentes.length + 1)
+  await expect(gaveta.getByRole('combobox', { name: 'Frente do pedido' })).toHaveValue('') // "a mestra decide"
+  await expect(gaveta.getByRole('button', { name: 'Pedir', exact: true })).toBeDisabled() // campo vazio
+
+  // Shift+Enter quebra a linha; Enter envia; frente escolhida e link anexado
+  await campo.fill('Primeira linha do pedido falso')
+  await campo.press('Shift+Enter')
+  await campo.pressSequentially('segunda linha')
+  expect(await campo.inputValue()).toBe('Primeira linha do pedido falso\nsegunda linha')
+  await gaveta.getByRole('combobox', { name: 'Frente do pedido' }).selectOption(frentes[1].id)
+  await gaveta.getByRole('button', { name: '+ link' }).click()
+  await gaveta.getByRole('textbox', { name: 'Link do pedido' }).fill('https://exemplo.test/pasta/arquivo')
+  const post = page.waitForResponse((r) => r.url().endsWith('/api/mestra/pedido') && r.request().method() === 'POST')
+  await campo.press('Enter')
+  const enviado = await (await post).json()
+  expect(enviado.pedido).toMatchObject({ texto: 'Primeira linha do pedido falso\nsegunda linha', frente: frentes[1].id, link: 'https://exemplo.test/pasta/arquivo', estado: 'enviado' })
+  await expect(campo).toHaveValue('')
+  await expect(lista.getByTestId('pedido-pedro')).toHaveCount(2)
+  const novo = lista.getByTestId('pedido-pedro').first() // o mais novo primeiro
+  await expect(novo).toHaveAttribute('data-id', enviado.pedido.id)
+  await expect(novo.getByTestId('pedido-pedro-texto')).toHaveText('Primeira linha do pedido falso segunda linha')
+  await expect(novo.getByTestId('pedido-pedro-estado')).toHaveText('enviado')
+  await expect(novo.getByTestId('pedido-pedro-hora')).toHaveText(/^\d{2}:\d{2}$/)
+  await expect(novo).toContainText(frentes[1].nome)
+  await expect(novo.getByRole('link', { name: 'exemplo.test/pasta/arquivo' })).toHaveAttribute('href', 'https://exemplo.test/pasta/arquivo')
+  await expect(page.getByTestId('pedir-mestra-conta')).toHaveText('2')
+  expect(lerJsonl(arq)).toHaveLength(2)
+  // pedido sem frente fica "a mestra decide"
+  await campo.fill('Pedido sem frente falso')
+  await campo.press('Enter')
+  await expect(lista.getByTestId('pedido-pedro')).toHaveCount(3)
+  await expect(lista.getByTestId('pedido-pedro').first()).toContainText('a mestra decide')
+  expect(lerJsonl(arq)[2]).toMatchObject({ texto: 'Pedido sem frente falso', frente: '', estado: 'enviado' })
+  // link ruim: a tela avisa e nada vai ao servidor
+  await campo.fill('Pedido com link ruim')
+  await gaveta.getByRole('button', { name: '+ link' }).click()
+  await gaveta.getByRole('textbox', { name: 'Link do pedido' }).fill('exemplo.test sem protocolo')
+  await campo.press('Enter')
+  await expect(gaveta.getByTestId('pedir-erro')).toContainText('http')
+  expect(lerJsonl(arq)).toHaveLength(3)
+  await gaveta.getByRole('textbox', { name: 'Link do pedido' }).fill('')
+  await campo.fill('')
+  await page.screenshot({ path: `${SHOTS}/37-mestra-pedir-gaveta.png` })
+
+  // a mestra muda o estado pela CLI; a tela acompanha
+  const id = enviado.pedido.id as string
+  const item = lista.locator(`[data-id="${id}"]`)
+  expect(rodar('pedido.mjs', ['--recebido', id]).status).toBe(0)
+  await atualizarTela(page)
+  await expect(item.getByTestId('pedido-pedro-estado')).toHaveText('a mestra recebeu')
+  expect(rodar('pedido.mjs', ['--andamento', id, '--texto', 'lendo o pacote falso']).status).toBe(0)
+  await atualizarTela(page)
+  await expect(item.getByTestId('pedido-pedro-estado')).toHaveText('em andamento')
+  await expect(item.getByTestId('pedido-pedro-resposta')).toHaveText('Mestra: lendo o pacote falso')
+  await page.screenshot({ path: `${SHOTS}/38-mestra-pedir-estados.png` })
+  expect(rodar('pedido.mjs', ['--feito', id, '--texto', 'entregue ao time falso']).status).toBe(0)
+  await atualizarTela(page)
+  await expect(item.getByTestId('pedido-pedro-estado')).toHaveText('feito')
+  await expect(item.getByTestId('pedido-pedro-resposta')).toHaveText('Mestra: entregue ao time falso')
+  await expect(page.getByTestId('pedir-mestra-conta')).toHaveText('2') // feito sai da conta
+  expect(rodar('pedido.mjs', ['--recebido', id]).status).toBe(1) // o estado não volta
+
+  // fecha com Esc, com clique fora e com ×; o que estava digitado não se perde
+  await campo.fill('rascunho que fica')
+  await page.keyboard.press('Escape')
+  await expect(gaveta).toHaveCount(0)
+  await expect(botao).toBeFocused()
+  await botao.click()
+  await expect(campo).toHaveValue('rascunho que fica')
+  await page.mouse.click(40, 450) // fora da gaveta
+  await expect(gaveta).toHaveCount(0)
+  await botao.click()
+  await gaveta.getByTestId('pedir-mestra-fechar').click()
+  await expect(gaveta).toHaveCount(0)
+
+  expect(erros).toEqual([])
+})
+
+test('Pedido de envio: texto completo na gaveta (destino, rolagem), Sim/Não/Editar, texto editado volta na resposta; sem texto é marcado; permissão não se responde', async ({ page, request }) => {
+  const erros: string[] = []
+  page.on('pageerror', (e) => erros.push(String(e)))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const [, b] = frentes.filter((f) => f.dona)
+  const [sEnvio, sSem, sPerm] = [SESS('1'), SESS('2'), SESS('3')]
+  const respostasArq = join(ESTADO(), 'mestra', 'respostas.jsonl')
+
+  // a mestra relata pela CLI de verdade: --mensagem (arquivo com fim de linha do Windows) e --para
+  const longa = Array.from({ length: 40 }, (_, i) => `Linha ${i + 1} da mensagem falsa para o Fulano, com um pouco mais de texto para ocupar a largura.`).join('\r\n')
+  const arqMsg = join(TMP, 'mensagem-falsa.md')
+  writeFileSync(arqMsg, `Oi, Fulano!\r\n\r\n${longa}\r\n\r\nAbraço`)
+  const relEnvio = rodar('relatar.mjs', ['--frente', b.id, '--sessao', sEnvio, '--nome', 'Central falsa · Sessão falsa H', '--fonte', 'CARD-9', '--precisa', 'Mando ao Fulano?', '--mensagem', arqMsg, '--para', 'Fulano · WhatsApp', '--sem-aviso'])
+  expect(relEnvio.status).toBe(0)
+  expect(relEnvio.out).toContain('na gaveta')
+  expect(relEnvio.err).toBe('')
+  const relSem = rodar('relatar.mjs', ['--frente', b.id, '--sessao', sSem, '--nome', 'Central falsa · Sessão falsa I', '--fonte', 'CARD-9', '--precisa', 'Posto no canal?', '--sem-aviso'])
+  expect(relSem.status).toBe(0) // avisa, não recusa
+  expect(relSem.err).toContain('pedido de envio sem texto')
+  expect(relSem.out).toContain('SEM TEXTO')
+  const agora = new Date().toISOString()
+  appendFileSync(join(ESTADO(), 'mestra', 'eventos.jsonl'), [
+    { ts: agora, sessao: sPerm, conta: 'principal', titulo: 'Central falsa · Sessão falsa J', frente: b.id, tipo: 'inicio', origem: 'hook' },
+    { ts: agora, sessao: sPerm, conta: 'principal', titulo: 'Central falsa · Sessão falsa J', frente: b.id, tipo: 'espera-ok', texto: 'Claude needs your permission to use Bash', origem: 'hook' },
+  ].map((e) => JSON.stringify(e)).join('\n') + '\n')
+
+  await page.goto('/#/frentes/sessoes')
+  const colEsp = page.getByTestId('mv-coluna-esperando')
+  const gaveta = page.getByTestId('mestra-gaveta')
+  const bloco = (nome: string) => colEsp.getByTestId('mv-bloco').filter({ hasText: nome })
+
+  // ---- pedido de envio com o texto ----
+  await bloco('Sessão falsa H').click()
+  const pedido = gaveta.getByTestId('espera-ok')
+  await expect(pedido).toHaveCount(1)
+  await expect(pedido.getByTestId('mv-msg-para')).toContainText('Fulano · WhatsApp')
+  const corpo = pedido.getByTestId('mv-msg-corpo')
+  await expect(corpo).toContainText('Oi, Fulano!')
+  await expect(corpo).toContainText('Linha 1 da mensagem falsa')
+  await expect(corpo).toContainText('Linha 40 da mensagem falsa') // o texto INTEIRO, não só o começo
+  await expect(corpo).toContainText('Abraço')
+  const medidas = await corpo.evaluate((el) => ({ alto: el.clientHeight, total: el.scrollHeight, pre: getComputedStyle(el).whiteSpace }))
+  expect(medidas.alto).toBeLessThanOrEqual(281)
+  expect(medidas.total).toBeGreaterThan(medidas.alto) // rola dentro do bloco
+  expect(medidas.pre).toBe('pre-wrap')
+  for (const r of ['Sim', 'Não', 'Editar']) await expect(pedido.getByRole('button', { name: r, exact: true })).toBeVisible()
+  await expect(pedido.getByTestId('mv-sem-texto')).toHaveCount(0)
+  await page.screenshot({ path: `${SHOTS}/39-mestra-envio-mensagem.png` })
+
+  // editar: o campo traz o mesmo texto; o Sim passa a dizer que vai com o texto editado
+  await pedido.getByTestId('mv-editar').click()
+  const edicao = pedido.getByTestId('mv-msg-edit')
+  await expect(edicao).toBeVisible()
+  expect(await edicao.inputValue()).toContain('Linha 40 da mensagem falsa')
+  expect(await edicao.inputValue()).not.toContain('\r')
+  await expect(pedido.getByRole('button', { name: 'Sim', exact: true })).toBeVisible()
+  await edicao.fill('Oi, Fulano! Texto ajustado pelo Pedro.\n\nAbraço, falso')
+  await expect(pedido.getByRole('button', { name: 'Sim, com o texto editado' })).toBeVisible()
+  await page.screenshot({ path: `${SHOTS}/40-mestra-envio-editando.png` })
+  const post = page.waitForResponse((r) => r.url().endsWith('/api/mestra/responder') && r.request().method() === 'POST')
+  await pedido.getByRole('button', { name: 'Sim, com o texto editado' }).click()
+  const resp = await (await post).json()
+  expect(resp.resposta).toMatchObject({ resposta: 'Sim', texto_editado: 'Oi, Fulano! Texto ajustado pelo Pedro.\n\nAbraço, falso', entregue: false })
+  const ultima = lerJsonl(respostasArq).at(-1)
+  expect(ultima.texto_editado).toBe('Oi, Fulano! Texto ajustado pelo Pedro.\n\nAbraço, falso')
+  expect(ultima.pedido_id).toBe(resp.resposta.pedido_id)
+  // respondido: a gaveta guarda o texto aprovado (o editado) e diz que foi editado
+  const fazendo = gaveta.getByRole('region', { name: 'Fazendo o que você pediu' })
+  await expect(fazendo.getByTestId('mv-msg-corpo')).toHaveText('Oi, Fulano! Texto ajustado pelo Pedro.\n\nAbraço, falso')
+  await expect(fazendo).toContainText('Mensagem editada por você')
+  await expect(fazendo.getByTestId('mv-resposta')).toContainText('com o texto editado')
+  // o que a mestra lê: a linha do vigia ganha [editado] e o texto sai por --texto <id>
+  expect(rodar('respostas.mjs', ['--texto', resp.resposta.pedido_id]).out).toBe('Oi, Fulano! Texto ajustado pelo Pedro.\n\nAbraço, falso\n')
+  expect(JSON.parse(rodar('respostas.mjs', ['--pendentes']).out).some((r: any) => r.texto_editado)).toBe(true)
+  await page.screenshot({ path: `${SHOTS}/41-mestra-envio-aprovado.png` })
+  await gaveta.getByRole('button', { name: 'Fechar' }).click()
+
+  // ---- pedido de envio SEM texto: a gaveta marca "texto não anexado" ----
+  await page.reload()
+  await bloco('Sessão falsa I').click()
+  const semTexto = gaveta.getByTestId('espera-ok')
+  await expect(semTexto.getByTestId('mv-sem-texto')).toHaveText(/texto não anexado/)
+  await expect(semTexto.getByTestId('mv-msg')).toHaveCount(0)
+  await expect(semTexto.getByRole('button', { name: 'Sim', exact: true })).toBeVisible() // a decisão continua com ele
+  await page.screenshot({ path: `${SHOTS}/42-mestra-envio-sem-texto.png` })
+  await gaveta.getByRole('button', { name: 'Fechar' }).click()
+
+  // ---- permissão do Claude Code: "Permissão pedida na aba", sem resposta aqui ----
+  const blocoPerm = bloco('Sessão falsa J')
+  await expect(blocoPerm.getByTestId('mv-permissao')).toHaveText('Permissão pedida na aba · Bash')
+  await page.screenshot({ path: `${SHOTS}/43-mestra-permissao-quadro.png`, fullPage: true })
+  await blocoPerm.click()
+  const perm = gaveta.getByTestId('espera-ok')
+  await expect(perm).toHaveCount(1)
+  await expect(perm).toHaveAttribute('data-permissao', 'sim')
+  await expect(perm.getByTestId('mv-permissao-titulo')).toHaveText('Permissão pedida na aba')
+  await expect(perm.getByTestId('mv-permissao-ferramenta')).toContainText('Bash')
+  await expect(perm.getByTestId('mv-permissao-dica')).toHaveText('Aprove na própria aba.')
+  await expect(perm.getByRole('button')).toHaveCount(1) // só o "Abrir sessão"
+  await expect(perm.getByRole('button', { name: 'Abrir sessão' })).toBeVisible()
+  for (const r of ['Sim', 'Não', 'Editar', 'manda']) await expect(perm.getByRole('button', { name: r, exact: true })).toHaveCount(0)
+  await expect(perm.getByLabel('Sua resposta')).toHaveCount(0)
+  await expect(perm.getByRole('button', { name: 'Já resolvi' })).toHaveCount(0)
+  await page.screenshot({ path: `${SHOTS}/44-mestra-permissao-gaveta.png` })
+  // o servidor também recusa
+  const g = await (await request.get('/api/mestra')).json()
+  const pPerm = g.painel.esperando.find((p: any) => p.permissao)
+  expect(pPerm).toMatchObject({ ferramenta: 'Bash', origem: 'hook', permissao: true })
+  const recusa = await request.post('/api/mestra/responder', { data: { id: pPerm.id, resposta: 'Sim' } })
+  expect(recusa.status()).toBe(400)
+  expect((await recusa.json()).error).toContain('aba da sessão')
+  expect(lerJsonl(respostasArq).some((r) => r.pedido_id === pPerm.id)).toBe(false)
+  // texto_editado em pedido sem mensagem também é recusado
+  const idSem = g.painel.esperando.find((p: any) => p.semTexto).id
+  const recusa2 = await request.post('/api/mestra/responder', { data: { id: idSem, resposta: 'Sim', texto_editado: 'qualquer coisa' } })
+  expect(recusa2.status()).toBe(400)
+  expect((await recusa2.json()).error).toContain('não tem mensagem')
+  expect(erros).toEqual([])
+})
+
+test('celular: o botão Pedir à mestra é compacto e a gaveta abre sem rolar de lado', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/#/frentes/sessoes')
+  const botao = page.getByTestId('pedir-mestra-botao')
+  await expect(botao).toBeVisible()
+  const caixa = (await botao.boundingBox())!
+  expect(caixa.width).toBeLessThan(260)
+  expect(caixa.height).toBeLessThan(60)
+  expect(await page.locator('.pad-scroll').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await page.screenshot({ path: `${SHOTS}/45-mestra-pedir-celular-botao.png`, fullPage: true })
+  await botao.click()
+  const gaveta = page.getByTestId('pedir-mestra')
+  await expect(gaveta).toBeVisible()
+  const g = (await gaveta.boundingBox())!
+  expect(g.width).toBeLessThanOrEqual(390)
+  expect(await gaveta.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await expect(gaveta.getByTestId('pedidos-pedro').getByTestId('pedido-pedro').first()).toBeVisible()
+  await page.screenshot({ path: `${SHOTS}/46-mestra-pedir-celular-gaveta.png` })
+})

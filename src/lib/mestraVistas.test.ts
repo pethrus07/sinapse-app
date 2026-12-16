@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CartaoSessao, EventoMestra, PedidoMestra } from './mestra.ts';
 import {
-  COLUNAS, COR_ESTADO, blocoDoPedido, COR_VENCIDO, PALETA_FRENTES, colunasDoQuadro, corDaFrente, frentesDoMapa, hashDaVista, layoutMapa, linhaDoDia, orbita, rotuloCurto, vistaDoHash,
+  COLUNAS, COR_ESTADO, blocoDoPedido, COR_VENCIDO, PALETA_FRENTES, colunasDoQuadro, corDaFrente, frentesDoMapa, hashDaVista, layoutMapa, linhaDoDia, orbita, rotuloCurto, seloDePermissao, vistaDoHash,
 } from './mestraVistas.ts';
 
 const H = (h: number, m = 0) => {
@@ -235,4 +235,26 @@ test('linha do dia: relato de outra frente não conta para quem pediu; o pedido 
   assert.deepEqual(mestra.esperas, [], 'a mestra não "passou a esperar você" por um pedido da alfa');
   assert.deepEqual(mestra.blocos, [{ de: H(10), ate: H(12) }], 'o relato de fora não corta o bloco de trabalho dela');
   assert.deepEqual(alfa.esperas, [H(11)]);
+});
+
+test('quadro: permissão pedida na aba aparece no bloco com a ferramenta; pedido comum não', () => {
+  const painel = {
+    esperando: [
+      P({ id: 'p1', sessao: 'a', origem: 'hook', permissao: true, ferramenta: 'Bash' }),
+      P({ id: 'p2', sessao: 'b', origem: 'hook', permissao: true, ferramenta: 'Bash' }),
+      P({ id: 'p3', sessao: 'b', origem: 'viva', permissao: true, ferramenta: 'Edit' }),
+      P({ id: 'p4', sessao: 'c' }),
+      P({ id: 'p5', sessao: 'd', origem: 'hook', permissao: true }),
+      P({ id: 'p6', sessao: 'd' }),
+    ],
+    sessoes: ['a', 'b', 'c', 'd'].map((x) => C({ sessao: x, nome: x, estado: 'esperando' })),
+  };
+  const por = Object.fromEntries(colunasDoQuadro(painel).esperando.map((b) => [b.sessao.sessao, b]));
+  assert.deepEqual(por.a.permissao, { total: 1, ferramentas: ['Bash'] });
+  assert.deepEqual(por.b.permissao, { total: 2, ferramentas: ['Bash', 'Edit'] }, 'ferramentas sem repetir');
+  assert.deepEqual(por.c.permissao, { total: 0, ferramentas: [] });
+  assert.equal(seloDePermissao(por.a), 'Permissão pedida na aba · Bash');
+  assert.equal(seloDePermissao(por.b), 'Permissão pedida na aba · Bash, Edit');
+  assert.equal(seloDePermissao(por.c), '', 'sem permissão não tem selo');
+  assert.equal(seloDePermissao(por.d), '1 permissão na aba', 'misturado com pedido comum: só conta');
 });

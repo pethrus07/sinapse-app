@@ -1615,3 +1615,88 @@ li.ai-alvo-ativo:hover, .ai-ativo.ai-alvo-ativo:hover { background: rgba(255,255
   display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
   color: var(--ink); background: var(--panel2); border: 1px solid var(--line); vertical-align: 1px;
 }
+
+/* ===== Pedir à mestra (16/12/2026): botão compacto no topo + gaveta com o campo e a lista "Seus pedidos à mestra" =====
+   Só cores do tema (--soft sobre --panel 8,2:1; --faint 4,65:1+). Estado = rótulo + 4 traços, nunca só cor. */
+.mv-topo { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 24px; }
+.mv-topo > .mv-head { flex: 1; min-width: 0; }
+.pp-botao {
+  display: inline-flex; align-items: center; gap: 10px; flex-shrink: 0; background: var(--panel2); color: var(--ink);
+  border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px; font: inherit; font-size: 14px; font-weight: 600;
+  cursor: pointer; min-height: 40px;
+}
+.pp-botao:hover, .pp-botao[aria-expanded='true'] { color: var(--accent); border-color: var(--accent); }
+.pp-conta {
+  min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--bg); color: var(--soft);
+  font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums;
+}
+.pp-form { display: flex; flex-direction: column; gap: 12px; width: 100%; margin: 0; }
+.pp-campo {
+  width: 100%; box-sizing: border-box; resize: vertical; background: var(--bg); color: var(--ink); border: 1px solid var(--line);
+  border-radius: 10px; padding: 12px 14px; font: inherit; font-size: 15px; line-height: 1.5; min-height: 112px; max-height: 320px;
+}
+.pp-campo::placeholder { color: var(--faint); }
+.pp-campo:focus, .pp-link:focus, .pp-frente select:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+.pp-opcoes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; font-size: 13px; color: var(--soft); }
+.pp-frente { display: inline-flex; align-items: center; gap: 8px; }
+.pp-frente select, .pp-link {
+  background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; font: inherit; font-size: 13px; min-height: 34px;
+}
+.pp-frente select { max-width: 220px; }
+.pp-link { flex: 1; min-width: 160px; }
+.pp-mais-link { font-size: 13px; }
+.pp-rodape { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
+.pp-dica { color: var(--faint); font-size: 12px; }
+.pp-enviar { min-height: 40px; min-width: 84px; color: var(--accent); }
+.pp-erro { margin: 0; }
+.pp-lista { display: flex; flex-direction: column; gap: 12px; border-top: 1px solid var(--line-soft); padding-top: 20px; width: 100%; }
+.pp-lista .fr-mais { margin-bottom: 0; }
+.pp-itens { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.pp-item { display: flex; flex-direction: column; gap: 4px; }
+.pp-linha { display: flex; flex-direction: column; gap: 4px; }
+.pp-texto { margin: 0; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; min-width: 0; }
+.pp-estado { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--soft); }
+.pp-etapas { display: inline-flex; gap: 2px; }
+.pp-etapas i { width: 8px; height: 4px; border-radius: 2px; background: var(--line); display: block; }
+.pp-etapas i.on { background: var(--soft); }
+.pp-item[data-estado='recebido'] .pp-etapas i.on, .pp-item[data-estado='andamento'] .pp-etapas i.on { background: var(--accent); }
+.pp-item[data-estado='recebido'] .pp-estado, .pp-item[data-estado='andamento'] .pp-estado { color: var(--accent); }
+.pp-item[data-estado='feito'] .pp-etapas i.on { background: #4CC38A; }
+.pp-item[data-estado='feito'] .pp-estado { color: #4CC38A; }
+.pp-meta { margin: 0; font-size: 12px; color: var(--faint); overflow-wrap: anywhere; }
+.pp-meta a { color: var(--soft); }
+.pp-meta a:hover { color: var(--accent); }
+.pp-resposta { margin: 2px 0 0; font-size: 13px; line-height: 1.45; color: var(--soft); overflow-wrap: anywhere; }
+.pp-resposta-rot { color: var(--faint); }
+@media (max-width: 720px) {
+  .mv-topo { flex-direction: column; gap: 0; }
+  .mv-topo > .pp-botao { align-self: flex-start; margin: -8px 0 20px; min-height: 44px; }
+  .pp-frente select, .pp-link { min-height: 44px; }
+  .pp-mais-link { min-height: 44px; }
+  .pp-enviar { min-height: 44px; }
+}
+
+/* Pedido de envio na gaveta: o destino e o texto COMPLETO da mensagem para o Pedro ler e aprovar (rola dentro do bloco) */
+.mv-msg { display: flex; flex-direction: column; gap: 6px; }
+.mv-msg-cab { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 14px; font-size: 13px; }
+.mv-msg-rot { color: var(--faint); font-size: 12px; }
+.mv-msg-para { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.mv-msg-para .mv-msg-rot { font-weight: 400; }
+.mv-msg-corpo, .mv-msg-edit {
+  margin: 0; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px;
+  font: inherit; font-size: 14px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; width: 100%; box-sizing: border-box;
+}
+.mv-msg-corpo { max-height: 280px; overflow-y: auto; }
+.mv-msg-edit { resize: vertical; max-height: 420px; }
+.mv-msg-corpo:focus, .mv-msg-edit:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+.mv-chip.ativo { color: var(--accent); border-color: var(--accent); }
+.mv-editado-marca { color: var(--soft); }
+.mv-sem-texto { margin: 0; font-size: 13px; font-weight: 600; color: #E8A33D; }
+.mv-sem-texto::before { content: '! '; }
+
+/* Permissão do Claude Code: só se aprova na aba da sessão (sem Sim, Não, Editar nem campo de resposta) */
+.mv-pedido.permissao { background: var(--panel2); }
+.mv-perm-ferramenta { margin: 0; font-size: 14px; }
+.mv-perm-ferramenta code { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 13px; color: var(--ink); background: var(--bg); border-radius: 6px; padding: 2px 8px; }
+.mv-perm-dica { margin: 0; font-size: 13px; color: var(--soft); }
+.mv-selo-permissao { color: var(--soft); }

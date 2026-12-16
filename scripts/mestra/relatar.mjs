@@ -17,6 +17,14 @@
 // própria sessão). Uma para todos os `--precisa` ou uma por `--precisa`. Sem `--fonte` o relato sai com
 // aviso; com `--para-frente` é obrigatória. A gaveta do painel mostra em "de onde veio".
 //
+// PEDIDO DE ENVIO (16/12/2026, regra do Pedro: "traga aqui a mensagem para eu aprovar, sempre"): todo `--precisa` que
+// pede OK para mandar, postar ou publicar algo leva o TEXTO COMPLETO na gaveta do painel, para ele ler e aprovar ali:
+//   --precisa "Mando ao Fulano?" --mensagem <arquivo.md|txt> (ou --mensagem-texto "<texto>") --para "<quem · canal>"
+// O corpo guarda até 8000 caracteres (acima disso o relato é recusado: texto cortado aprovado não é o que sai), com
+// as quebras de linha; o destino sai em `para` ("Fulano · WhatsApp"). Com vários `--precisa`, uma `--mensagem` por
+// `--precisa` (na ordem) e um `--para` para todos ou um por pedido. Pedido de envio SEM mensagem (a pergunta fala em
+// mandar/enviar/postar/publicar, ou veio `--para`) sai com aviso e o painel o marca "texto não anexado".
+//
 // Cada linha passa de 120 caracteres? Corta com "…" e guarda o texto inteiro à parte (o "Mais" do
 // painel mostra). `--feito` e `--precisa` podem repetir. Com `--precisa` e sem `--estado`, o estado
 // é "esperando". Cada `precisa` ganha um id curto (impresso aqui e mostrado no painel) e fica aberto
@@ -30,8 +38,8 @@
 //
 // Formato antigo continua aceito: --tipo fez|fazendo|travou|espera-ok --texto "..." [--pede "..."].
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { lerMapa, contaDe, dadosDaConta, nomeNoRegistro, agentesVivos, gravarEvento, truncar, pastaEstado, frenteFixaDaSessao, TIPOS_RELATO } from './nucleo.mjs';
+import { join, resolve } from 'node:path';
+import { lerMapa, expandir, contaDe, dadosDaConta, nomeNoRegistro, agentesVivos, gravarEvento, truncar, pastaEstado, frenteFixaDaSessao, TIPOS_RELATO } from './nucleo.mjs';
 import { linhaCurta, idPedido } from './painel.mjs';
 
 export const ESTADOS = ['trabalhando', 'parada', 'esperando'];
@@ -115,7 +123,57 @@ function fontesDosPedidos(a, n) {
   throw new Error(`--fonte: use uma para todos os --precisa ou uma por --precisa (são ${n} pedidos e ${fontes.length} fontes)`);
 }
 
-export function montarRelato(a, { mapa, conta, agora = new Date(), env = process.env, nome = '' }) {
+/* ---------------- pedido de envio: o texto da mensagem vai junto, para o Pedro aprovar na gaveta ---------------- */
+
+export const MENSAGEM_MAX = 8000;
+export const PARA_MAX = 120;
+// a pergunta fala em mandar/enviar/postar/publicar (minúsculas com acento: "público" não casa com "publico")
+const PEDE_ENVIO = /\b(mando|mandar|manda|envio|enviar|envia|posto|postar|publico|publicar|respondo|encaminho|encaminhar|disparo|disparar)\b/i;
+
+/** A pergunta pede OK para mandar algo a alguém? Então o texto tem de ir junto. */
+export const ehPedidoDeEnvio = (texto) => PEDE_ENVIO.test(String(texto || ''));
+
+/** Corpo da mensagem: com as quebras de linha, sem BOM nem caractere de controle, 1 a 8000 caracteres. */
+export function limparMensagem(t) {
+  if (typeof t !== 'string') throw new Error('mensagem inválida');
+  const s = t
+    .replace(/^\uFEFF/, '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .trim();
+  if (!s) throw new Error('mensagem vazia');
+  if (s.length > MENSAGEM_MAX) throw new Error(`mensagem passa de ${MENSAGEM_MAX} caracteres (${s.length}); o Pedro aprova o texto inteiro: mande em partes`);
+  return s;
+}
+
+function lerArquivoDaMensagem(caminho) {
+  const arq = resolve(expandir(caminho));
+  if (!existsSync(arq)) throw new Error(`--mensagem: arquivo não encontrado: ${caminho}`);
+  return readFileSync(arq, 'utf8');
+}
+
+/** `--mensagem <arquivo>` ou `--mensagem-texto "<texto>"` (uma por `--precisa`) e `--para` (uma para todos ou uma por pedido). */
+function mensagensDosPedidos(a, n, lerArquivo) {
+  const arqs = lista(a.mensagem);
+  const textos = lista(a['mensagem-texto']);
+  if (a.mensagem !== undefined && !arqs.length) throw new Error('falta o arquivo em --mensagem <arquivo.md|txt> (ou use --mensagem-texto "<texto>")');
+  if (a['mensagem-texto'] !== undefined && !textos.length) throw new Error('falta o texto em --mensagem-texto "<texto>"');
+  if (arqs.length && textos.length) throw new Error('use --mensagem (arquivo) ou --mensagem-texto, não os dois');
+  const brutas = (arqs.length ? arqs.map((x) => lerArquivo(x)) : textos).map(limparMensagem);
+  if (brutas.length && !n) throw new Error('--mensagem só vale junto com --precisa');
+  if (brutas.length && brutas.length !== n)
+    throw new Error(`use uma --mensagem por --precisa, na ordem (são ${n} pedidos e ${brutas.length} mensagens); o pedido que não é de envio, relate à parte`);
+  if (a.para !== undefined && !lista(a.para).length) throw new Error('falta o destino em --para "<quem · canal>"');
+  const paras = lista(a.para).map((x) => truncar(x, PARA_MAX));
+  if (paras.length && !n) throw new Error('--para só vale junto com --precisa');
+  if (paras.length > 1 && paras.length !== n) throw new Error(`--para: use um para todos os --precisa ou um por --precisa (são ${n} pedidos e ${paras.length} destinos)`);
+  return {
+    mensagens: brutas.length ? brutas : Array(n).fill(''),
+    destinos: paras.length === 1 ? Array(n).fill(paras[0]) : paras.length ? paras : Array(n).fill(''),
+  };
+}
+
+export function montarRelato(a, { mapa, conta, agora = new Date(), env = process.env, nome = '', lerArquivo = lerArquivoDaMensagem }) {
   const sessao = sessaoDoAmbiente(a, env);
   const { frente, via } = frenteDoRelato(a, { mapa, sessao });
   const f = (mapa.frentes || []).find((x) => x.id === frente);
@@ -151,9 +209,25 @@ export function montarRelato(a, { mapa, conta, agora = new Date(), env = process
   const feitos = lista(a.feito).map((t) => linhaCurta(t));
   const { fontes, aviso: avisoFonte } = fontesDosPedidos(a, precisaTxt.length);
   if (avisoFonte) avisos.push(avisoFonte);
+  const { mensagens, destinos } = mensagensDosPedidos(a, precisaTxt.length, lerArquivo);
   const precisa = precisaTxt.map((t, i) => {
     const c = linhaCurta(t);
-    return { id: idPedido(base.sessao, base.frente, base.ts, i, t), texto: c.texto, ...(c.inteiro ? { inteiro: c.inteiro } : {}), ...(fontes[i] ? { fonte: fontes[i] } : {}) };
+    const mensagem = mensagens[i];
+    const para = destinos[i];
+    // pedido de envio sem o texto: o painel marca "texto não anexado" e o relato avisa
+    const semTexto = !mensagem && (!!para || ehPedidoDeEnvio(t));
+    if (semTexto)
+      avisos.push(`pedido de envio sem texto ("${truncar(t, 60)}"): o Pedro lê a mensagem inteira na gaveta para aprovar; use --mensagem <arquivo.md|txt> (ou --mensagem-texto "...") e --para "<quem · canal>"`);
+    else if (mensagem && !para) avisos.push(`falta --para "<quem · canal>" no pedido "${truncar(t, 60)}": a gaveta mostra o destino da mensagem`);
+    return {
+      id: idPedido(base.sessao, base.frente, base.ts, i, t),
+      texto: c.texto,
+      ...(c.inteiro ? { inteiro: c.inteiro } : {}),
+      ...(fontes[i] ? { fonte: fontes[i] } : {}),
+      ...(mensagem ? { mensagem } : {}),
+      ...(para ? { para } : {}),
+      ...(semTexto ? { semTexto: true } : {}),
+    };
   });
   const ev = {
     ...base,
@@ -235,6 +309,10 @@ async function cutucarPainel(ev) {
   } catch {}
 }
 
+/** O que a saída diz da mensagem de um pedido de envio. */
+export const notaDaMensagem = (p) =>
+  p.mensagem ? ` · mensagem de ${p.mensagem.length} caracteres${p.para ? ' para ' + p.para : ''} na gaveta` : p.semTexto ? ' · SEM TEXTO (o painel marca "texto não anexado")' : '';
+
 const direto = process.argv[1] && import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop());
 if (direto) {
   (async () => {
@@ -261,11 +339,11 @@ if (direto) {
       if (aviso) console.error('aviso: ' + aviso);
       if (ev.via === 'mestra') {
         console.log(`pedido aberto pela mestra na frente [${ev.frente}] (aparece no cartão dela, com o selo "pela mestra")`);
-        for (const p of ev.precisa) console.log(`  precisa [${p.id}] ${p.texto}   (resolver: --resolvido ${p.id})`);
+        for (const p of ev.precisa) console.log(`  precisa [${p.id}] ${p.texto}${notaDaMensagem(p)}   (resolver: --resolvido ${p.id})`);
         if (a['sem-aviso'] !== 'true') console.log('  ' + (await avisar(ev, mapa)));
       } else if (ev.estado) {
         console.log(`relatado à mestra: [${ev.frente}] ${ev.estado}${ev.agora ? ' · ' + ev.agora : ''}${ev.feito.length ? ` · feito ${ev.feito.length}` : ''}`);
-        for (const p of ev.precisa) console.log(`  precisa [${p.id}] ${p.texto}   (resolver: --resolvido ${p.id})`);
+        for (const p of ev.precisa) console.log(`  precisa [${p.id}] ${p.texto}${notaDaMensagem(p)}   (resolver: --resolvido ${p.id})`);
         if (ev.precisa.length && a['sem-aviso'] !== 'true') console.log('  ' + (await avisar(ev, mapa)));
       } else {
         console.log(`relatado à mestra: [${ev.frente}] ${ev.tipo} · ${ev.texto}${ev.pede ? ' · pede: ' + ev.pede : ''}`);
