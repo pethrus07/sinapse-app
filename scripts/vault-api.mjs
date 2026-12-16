@@ -463,7 +463,8 @@ export function vaultApi() {
             try {
               if (Date.now() - vivasMestra.quando > 15_000) vivasMestra = { quando: Date.now(), lista: await vivasDasContasAsync(lerMapaMestra(VAULT)) };
               const r = coletarMestra({ vault: VAULT, vivas: vivasMestra.lista });
-              const pedido = r.painel.esperando.find((x) => x.id === id);
+              // aberto = esperando você (sem resposta ou vencido) ou já respondido e ainda não fechado ("Corrigir")
+              const pedido = [...r.painel.esperando, ...(r.painel.respondidos || [])].find((x) => x.id === id);
               if (!pedido) return sendJson(res, { error: 'pedido não encontrado (já resolvido?)' }, 404);
               const cartao = r.painel.sessoes.find((s) => s.sessao === pedido.sessao) || null;
               const linha = gravarResposta(montarResposta(pedido, p.resposta, { cartao }));

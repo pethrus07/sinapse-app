@@ -16,6 +16,8 @@ mkdirSync(SHOTS, { recursive: true })
 type Frente = { id: string; nome: string; dona?: string }
 let frentes: Frente[] = []
 let uuidDona = ''
+let idPedidoB = '' // o pedido da sessão B que o teste de responder responde (e o último teste fecha)
+const SESS = (l: string) => `${l.repeat(8)}-0000-4000-8000-000000000000`
 
 test.beforeAll(() => {
   const md = readFileSync(join(VAULT, '99-MOCS', 'MESTRA.md'), 'utf8')
@@ -50,9 +52,25 @@ test.beforeAll(() => {
     { ts: ts(60 * 24 * 9), sessao: 'cccccccc-0000-4000-8000-000000000000', frente: b.id, tipo: 'fim', origem: 'hook' }, // fora dos 7 dias
     // aberta e trabalhando (busy) desde 40 min atrás: coluna Andando, bloco até o agora na Linha do dia
     { ts: ts(40), sessao: 'eeeeeeee-0000-4000-8000-000000000000', conta: 'principal', titulo: 'Sessão falsa E', frente: b.id, tipo: 'inicio', origem: 'hook' },
+    // F: o Pedro respondeu há 45 min e a sessão não fechou -> volta a "Esperando você" (resposta não executada)
+    {
+      ts: ts(50), sessao: SESS('f'), conta: 'principal', titulo: 'Sessão falsa F', frente: a.id, tipo: 'espera-ok', estado: 'esperando', origem: 'relato',
+      agora: 'esperando o falso', precisa: [{ id: 'ven111', texto: 'pedido vencido falso' }],
+    },
+    // G: respondido há 30 min e fechado com --resolvido há 6 min -> "feito hoje" com a resposta
+    {
+      ts: ts(35), sessao: SESS('9'), conta: 'principal', titulo: 'Sessão falsa G', frente: b.id, tipo: 'espera-ok', estado: 'esperando', origem: 'relato',
+      agora: 'seguindo o falso', precisa: [{ id: 'fei222', texto: 'pedido feito falso' }],
+    },
+    { ts: ts(6), sessao: '', conta: '', frente: '', tipo: 'resolvido', resolve: ['fei222'], origem: 'relato' },
+  ]
+  const respostas = [
+    { ts: ts(45), pedido_id: 'ven111', sessao: SESS('f'), sessao_nome: 'Sessão falsa F', conta: 'principal', frente: a.id, pergunta: 'pedido vencido falso', resposta: 'manda o falso', entregue: true, entregue_ts: ts(44) },
+    { ts: ts(30), pedido_id: 'fei222', sessao: SESS('9'), sessao_nome: 'Sessão falsa G', conta: 'principal', frente: b.id, pergunta: 'pedido feito falso', resposta: 'Sim, falso', entregue: true, entregue_ts: ts(29) },
   ]
   mkdirSync(join(TMP, 'estado', 'mestra'), { recursive: true })
   writeFileSync(join(TMP, 'estado', 'mestra', 'eventos.jsonl'), ev.map((e) => JSON.stringify(e)).join('\n') + '\n{quebrado\n')
+  writeFileSync(join(TMP, 'estado', 'mestra', 'respostas.jsonl'), respostas.map((r) => JSON.stringify(r)).join('\n') + '\n')
   writeFileSync(
     join(TMP, 'mestra-agentes.json'),
     JSON.stringify({ principal: [{ pid: 1, sessionId: 'bbbbbbbb-0000-4000-8000-000000000000', name: 'Sessão falsa B', status: 'waiting', waitingFor: 'input needed' }, { pid: 2, sessionId: 'eeeeeeee-0000-4000-8000-000000000000', name: 'Sessão falsa E', status: 'busy' }], conta2: [] }),
@@ -63,14 +81,20 @@ test('API: eventos de 7 dias, vivas falsas e painel de uma olhada', async ({ req
   const r = await request.get('/api/mestra')
   expect(r.ok()).toBeTruthy()
   const j = await r.json()
-  expect(j.eventos).toHaveLength(7) // o de 9 dias e a linha quebrada ficam fora
+  expect(j.eventos).toHaveLength(10) // o de 9 dias e a linha quebrada ficam fora
   expect(j.vivas).toHaveLength(2)
   expect(j.mapa.frentes.length).toBe(frentes.length)
-  expect(j.painel.esperando.map((p: any) => p.texto)).toEqual(['OK falso para enviar?', 'pedido antigo falso']) // mais antigo primeiro
+  // mais antigo primeiro; o respondido há 45 min sem fechar volta a esperar, com a resposta
+  expect(j.painel.esperando.map((p: any) => [p.texto, p.situacao])).toEqual([['pedido vencido falso', 'vencido'], ['OK falso para enviar?', 'aberto'], ['pedido antigo falso', 'aberto']])
+  expect(j.painel.esperando[0].resposta).toMatchObject({ texto: 'manda o falso', entregue: true })
+  expect(j.painel.respondidos).toEqual([])
   const porId = Object.fromEntries(j.painel.sessoes.map((s: any) => [s.sessao.slice(0, 8), s]))
   expect(porId[uuidDona.slice(0, 8)].estado).toBe('esperando')
   expect(porId[uuidDona.slice(0, 8)].feitoHoje).toHaveLength(2)
   expect(porId.dddddddd.discreta).toBe(true)
+  expect(porId.ffffffff).toMatchObject({ estado: 'esperando', selo: 'nao-executada' })
+  expect(porId['99999999'].estado).toBe('parada')
+  expect(porId['99999999'].feitoHoje).toEqual([expect.objectContaining({ texto: 'pedido feito falso', resposta: 'Sim, falso' })])
 })
 
 test('API: resolver valida o id', async ({ request }) => {
@@ -88,7 +112,7 @@ test('API: responder valida id, pedido aberto, resposta e só aceita JSON de ori
   const texto = await request.post('/api/mestra/responder', { headers: { 'content-type': 'text/plain' }, data: JSON.stringify({ id: 'abc123', resposta: 'Sim' }) })
   expect(texto.status()).toBe(403)
   const r = await request.get('/api/mestra')
-  expect((await r.json()).painel.esperando.every((p: any) => !p.resposta)).toBe(true) // nada gravado
+  expect((await r.json()).painel.esperando.filter((p: any) => p.situacao !== 'vencido').every((p: any) => !p.resposta)).toBe(true) // nada gravado
 })
 
 test('API: abrir valida a entrada e só aceita JSON de origem local', async ({ request }) => {
@@ -107,17 +131,25 @@ test('Quadro (padrão): três colunas, blocos curtos, gaveta com pedidos, abrir 
   const resp = page.waitForResponse((r) => r.url().endsWith('/api/mestra') && r.ok())
   await page.goto('/#/frentes/sessoes')
   await resp
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('2 coisas esperam você')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('3 coisas esperam você')
   await expect(page.getByRole('tab', { name: 'Sessões' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('tab', { name: 'Quadro' })).toHaveAttribute('aria-selected', 'true')
 
   const colEsp = page.getByTestId('mv-coluna-esperando')
   const colAnd = page.getByTestId('mv-coluna-andando')
   const colPar = page.getByTestId('mv-coluna-parado')
-  await expect(colEsp.getByTestId('mv-bloco')).toHaveCount(2)
+  await expect(colEsp.getByTestId('mv-bloco')).toHaveCount(3)
   await expect(colAnd.getByTestId('mv-bloco')).toHaveCount(1)
   await expect(colAnd).toContainText('Sessão falsa E')
   await expect(colPar.getByTestId('mv-bloco').filter({ hasText: 'Sessão falsa D' })).toHaveCount(1)
+  // resposta não executada em 30 min: volta para Esperando, por último, com selo e âmbar mais fraco
+  const blocoF = colEsp.getByTestId('mv-bloco').last()
+  await expect(blocoF).toContainText('Sessão falsa F')
+  await expect(blocoF).toHaveAttribute('data-selo', 'nao-executada')
+  await expect(blocoF.getByTestId('mv-selo')).toHaveText('sua resposta ainda não foi executada')
+  expect(await blocoF.locator('.mv-numero').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(168, 136, 92)')
+  // respondido e fechado: regra normal (Parado)
+  await expect(colPar.getByTestId('mv-bloco').filter({ hasText: 'Sessão falsa G' })).toHaveCount(1)
   // o bloco mostra só frente, nome e o número de pedidos: nada do texto do pedido nem do "agora"
   const blocoA = colEsp.getByTestId('mv-bloco').filter({ hasText: 'Sessão falsa A' })
   await expect(blocoA.locator('.mv-numero')).toHaveText('1')
@@ -154,12 +186,33 @@ test('Quadro (padrão): três colunas, blocos curtos, gaveta com pedidos, abrir 
   // "Já resolvi" grava o resolvido; o pedido sai e a sessão deixa a coluna "Esperando você"
   await gaveta.getByRole('button', { name: 'Já resolvi' }).click()
   await expect(gaveta.getByTestId('espera-ok')).toHaveCount(0)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('1 coisa espera você')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('2 coisas esperam você')
   const inbox = readFileSync(join(TMP, 'estado', 'mestra', 'eventos.jsonl'), 'utf8')
   expect(inbox).toContain('"resolve":["abc123"]')
   await page.keyboard.press('Escape')
   await expect(gaveta).toHaveCount(0)
-  await expect(colEsp.getByTestId('mv-bloco')).toHaveCount(1)
+  await expect(colEsp.getByTestId('mv-bloco')).toHaveCount(2)
+
+  // gaveta da F: a resposta vencida, quando, entregue e há quanto tempo
+  await blocoF.click()
+  const pedF = gaveta.getByTestId('espera-ok')
+  await expect(pedF).toHaveAttribute('data-situacao', 'vencido')
+  await expect(pedF.getByTestId('mv-resposta')).toContainText('sua resposta ainda não foi executada')
+  await expect(pedF.getByTestId('mv-resposta')).toContainText('manda o falso')
+  await expect(pedF.getByTestId('mv-resposta-meta')).toHaveText(/^respondido às \d\d:\d\d · há 4\d min · entregue à sessão às \d\d:\d\d$/)
+  await page.screenshot({ path: `${SHOTS}/28-mestra-vencido.png` })
+  await page.keyboard.press('Escape')
+
+  // gaveta da G: o pedido fechado entra no "feito hoje" com a hora e a resposta dada
+  await colPar.getByTestId('mv-bloco').filter({ hasText: 'Sessão falsa G' }).click()
+  await expect(gaveta.getByTestId('espera-ok')).toHaveCount(0)
+  const feito = gaveta.getByTestId('mv-feito')
+  await expect(feito).toHaveCount(1)
+  await expect(feito).toContainText('pedido feito falso')
+  await expect(feito).toContainText(/^\d\d:\d\d/)
+  await expect(feito).toContainText('você respondeu "Sim, falso" às')
+  await page.screenshot({ path: `${SHOTS}/29-mestra-feito-hoje.png` })
+  await page.keyboard.press('Escape')
 
   // o retrato por frente segue no Mais
   await page.locator('.fr-mais > summary').click()
@@ -192,17 +245,31 @@ test('Responder pela gaveta: Sim, texto com Enter, estado "respondido" e a CLI d
   for (const r of ['Sim', 'Não', 'manda', 'espera', 'depois da call']) await expect(pedido.getByRole('button', { name: r, exact: true })).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/26-mestra-responder.png` })
 
-  // um toque no Sim: grava a linha e o pedido fica "respondido · aguardando a sessão" (não some)
+  // um toque no Sim: grava a linha; o pedido não some da gaveta, mas deixa de esperar você e o bloco
+  // muda na hora de "Esperando você" para "Andando", com o selo "fazendo o que você pediu"
+  const blocoB = (col: string) => page.getByTestId(`mv-coluna-${col}`).getByTestId('mv-bloco').filter({ hasText: 'Sessão falsa B' })
   const post = page.waitForResponse((r) => r.url().endsWith('/api/mestra/responder'))
   await pedido.getByRole('button', { name: 'Sim', exact: true }).click()
   expect((await post).status()).toBe(200)
   await expect(pedido).toHaveAttribute('data-respondido', 'sim')
-  await expect(pedido.getByTestId('mv-resposta')).toContainText('respondido · aguardando a sessão')
+  await expect(pedido).toHaveAttribute('data-situacao', 'respondido')
+  await expect(gaveta.getByRole('region', { name: 'Fazendo o que você pediu' }).getByTestId('espera-ok')).toHaveCount(1)
+  await expect(pedido.getByTestId('mv-resposta')).toContainText('fazendo o que você pediu')
   await expect(pedido.getByTestId('mv-resposta')).toContainText('Sim')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('1 coisa espera você')
-  let linhas = readFileSync(arq, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  await expect(pedido.getByTestId('mv-resposta-meta')).toHaveText(/^respondido às \d\d:\d\d · agora · ainda não entregue à sessão$/)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('1 coisa espera você') // só a F (vencida)
+  await expect(blocoB('esperando')).toHaveCount(0)
+  await expect(blocoB('andando')).toHaveCount(1)
+  await expect(blocoB('andando')).toHaveAttribute('data-selo', 'fazendo')
+  await expect(blocoB('andando').getByTestId('mv-selo')).toHaveText('fazendo o que você pediu')
+  await page.screenshot({ path: `${SHOTS}/27-mestra-respondido.png` })
+  await page.keyboard.press('Escape')
+  await page.screenshot({ path: `${SHOTS}/30-mestra-quadro-respondido.png`, fullPage: true })
+  await blocoB('andando').click()
+  let linhas = readFileSync(arq, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.sessao === SESS('b'))
   expect(linhas).toHaveLength(1)
   const id = linhas[0].pedido_id
+  idPedidoB = id
   expect(linhas[0]).toMatchObject({ sessao: 'bbbbbbbb-0000-4000-8000-000000000000', sessao_nome: 'Sessão falsa B', frente: frentes.filter((f) => f.dona)[1].id, pergunta: 'pedido antigo falso', resposta: 'Sim', entregue: false })
 
   // corrigir com texto livre e Enter
@@ -210,17 +277,16 @@ test('Responder pela gaveta: Sim, texto com Enter, estado "respondido" e a CLI d
   await pedido.getByLabel('Sua resposta').fill('faz só a parte falsa e me mostra')
   await pedido.getByLabel('Sua resposta').press('Enter')
   await expect(pedido.getByTestId('mv-resposta')).toContainText('faz só a parte falsa e me mostra')
-  linhas = readFileSync(arq, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  linhas = readFileSync(arq, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((l) => l.sessao === SESS('b'))
   expect(linhas.map((l) => l.resposta)).toEqual(['Sim', 'faz só a parte falsa e me mostra'])
-  await page.screenshot({ path: `${SHOTS}/27-mestra-respondido.png` })
 
   // a mestra lê as pendentes e marca entregue; o pedido segue até a sessão fechar com --resolvido
   expect(JSON.parse(cli('--pendentes')).map((r: any) => r.pedido_id)).toEqual([id, id])
   expect(cli('--entregue', id)).toContain('entregue: 2 respostas')
   expect(JSON.parse(cli('--pendentes'))).toEqual([])
   await page.reload()
-  await page.getByTestId('mv-coluna-esperando').getByTestId('mv-bloco').filter({ hasText: 'Sessão falsa B' }).click()
-  await expect(gaveta.getByTestId('mv-resposta')).toContainText('respondido · entregue à sessão')
+  await blocoB('andando').click() // entregue: segue andando até a sessão fechar
+  await expect(gaveta.getByTestId('mv-resposta-meta')).toHaveText(/ · entregue à sessão às \d\d:\d\d$/)
   expect(erros).toEqual([])
 })
 
@@ -235,10 +301,13 @@ test('Mapa: você no centro, frentes em volta com cor de estado, apagadas, posi�
   await expect(nos.first()).toBeVisible()
   const reais = frentes.filter((f) => f.id !== 'sem-frente').length
   expect(await nos.count()).toBeGreaterThanOrEqual(reais)
-  await expect(page.getByTestId('mv-centro')).toContainText(/^[12]/) // 1 depois do "Já resolvi" do Quadro
-  const [, b] = frentes.filter((f) => f.dona)
+  await expect(page.getByTestId('mv-centro')).toContainText(/^1/) // só a F: o "Já resolvi" fechou a A e a B foi respondida
+  const [a, b] = frentes.filter((f) => f.dona)
+  const noA = page.locator(`[data-testid="mv-no"][aria-label^="${a.nome}:"]`)
   const noB = page.locator(`[data-testid="mv-no"][aria-label^="${b.nome}:"]`)
-  await expect(noB).toHaveAttribute('data-estado', 'esperando')
+  await expect(noA).toHaveAttribute('data-estado', 'esperando')
+  await expect(noA).toHaveAttribute('data-vencido', 'sim') // só resposta vencida: âmbar mais fraco
+  await expect(noB).toHaveAttribute('data-estado', 'andando') // o pedido respondido não pinta o nó de âmbar
   await expect(page.locator('[data-estado="apagada"]').first()).toBeVisible()
   // nenhum rótulo sai da caixa nem encosta em outro
   const caixas = await page.locator('.mv-no-rot').evaluateAll((els) => els.map((e) => (e as SVGGraphicsElement).getBoundingClientRect()).map((r) => ({ x: r.x, y: r.y, w: r.width, h: r.height })))
@@ -267,7 +336,9 @@ test('Mapa: você no centro, frentes em volta com cor de estado, apagadas, posi�
   const gaveta = page.getByTestId('mestra-gaveta')
   await expect(gaveta).toBeVisible()
   await expect(gaveta.getByTestId('espera-ok')).toContainText('pedido antigo falso')
-  await expect(gaveta.locator('.mv-agora-item')).toHaveCount(3) // B, D e E são da mesma frente
+  await expect(gaveta.getByTestId('espera-ok')).toHaveAttribute('data-situacao', 'respondido')
+  await expect(gaveta.locator('.mv-agora-item')).toHaveCount(4) // B, D, E e G são da mesma frente
+  await expect(gaveta.getByTestId('mv-feito').filter({ hasText: 'pedido feito falso' })).toHaveCount(1)
   await page.screenshot({ path: `${SHOTS}/22-mestra-mapa-gaveta.png` })
   await gaveta.getByRole('button', { name: 'Fechar' }).click()
   await expect(gaveta).toHaveCount(0)
@@ -286,6 +357,10 @@ test('Linha do dia: uma faixa por sessão, blocos, losango da espera e a marca d
   expect(n).toBeGreaterThanOrEqual(3)
   await expect(page.getByTestId('mv-agora')).toHaveCount(1)
   await expect(page.getByTestId('mv-losango').first()).toBeVisible()
+  // marca de "você respondeu": B (agora), F (vencida) e G (já feita)
+  await expect(page.getByTestId('mv-respondido')).toHaveCount(3)
+  const faixaG = faixas.filter({ has: page.locator('title', { hasText: 'Sessão falsa G' }) })
+  await expect(faixaG.getByTestId('mv-respondido')).toHaveCount(1)
   // a sessão E está andando: tem bloco que chega até a marca do agora
   const faixaE = faixas.filter({ has: page.locator('title', { hasText: 'Sessão falsa E' }) })
   await expect(faixaE.locator('rect[rx="4"]')).toHaveCount(1)
@@ -296,6 +371,26 @@ test('Linha do dia: uma faixa por sessão, blocos, losango da espera e a marca d
   await faixaE.click()
   await expect(page.getByTestId('mestra-gaveta')).toContainText('Sessão falsa E')
   expect(erros).toEqual([])
+})
+
+test('A sessão fecha com --resolvido: o respondido sai de Andando e entra no "feito hoje" com a resposta', async ({ page }) => {
+  expect(idPedidoB).not.toBe('')
+  execFileSync(process.execPath, [join(process.cwd(), '..', 'scripts', 'mestra', 'relatar.mjs'), '--resolvido', idPedidoB, '--sem-aviso'], {
+    env: { ...process.env, SINAPSE_ESTADO: join(TMP, 'estado'), SINAPSE_MESTRA_SEM_POST: '1', SINAPSE_MESTRA_SEM_AVISO: '1' },
+    encoding: 'utf8',
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/#/frentes/sessoes')
+  const bloco = (col: string) => page.getByTestId(`mv-coluna-${col}`).getByTestId('mv-bloco').filter({ hasText: 'Sessão falsa B' })
+  await expect(bloco('parado')).toHaveCount(1) // viva e parada: regra normal
+  await expect(bloco('andando')).toHaveCount(0)
+  await expect(bloco('parado')).not.toHaveAttribute('data-selo', /./)
+  await bloco('parado').click()
+  const gaveta = page.getByTestId('mestra-gaveta')
+  await expect(gaveta.getByTestId('espera-ok')).toHaveCount(0)
+  const feito = gaveta.getByTestId('mv-feito').filter({ hasText: 'pedido antigo falso' })
+  await expect(feito).toHaveCount(1)
+  await expect(feito).toContainText('você respondeu "faz só a parte falsa e me mostra" às')
 })
 
 for (const vista of ['quadro', 'mapa', 'linha'] as const) {

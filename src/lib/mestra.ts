@@ -52,9 +52,15 @@ export interface PedidoMestra {
   inteiro: string;
   ts: string;
   origem: 'relato' | 'relato-antigo' | 'hook' | 'viva';
-  /** O que o Pedro respondeu pelo painel (scripts/mestra/respostas.mjs); some com o --resolvido da sessão. */
-  resposta?: { texto: string; ts: string; entregue: boolean };
+  /** aberto = sem resposta; respondido = o Pedro respondeu há menos de 30 min; vencido = respondeu há mais de
+      30 min e a sessão não fechou com --resolvido (volta a esperar o Pedro). */
+  situacao?: 'aberto' | 'respondido' | 'vencido';
+  /** A última resposta do Pedro pelo painel (scripts/mestra/respostas.mjs); some com o --resolvido da sessão. */
+  resposta?: { texto: string; ts: string; entregue: boolean; entregueTs?: string };
 }
+
+/** Selo do bloco: "fazendo" = fazendo o que você pediu; "nao-executada" = sua resposta ainda não foi executada. */
+export type SeloSessao = '' | 'fazendo' | 'nao-executada';
 
 export type EstadoSessao = 'trabalhando' | 'parada' | 'esperando' | 'fechada';
 
@@ -68,9 +74,11 @@ export interface CartaoSessao {
   conta: string;
   viva: boolean;
   estado: EstadoSessao;
+  selo?: SeloSessao;
   agora: string;
   agoraInteiro: string;
-  feitoHoje: { texto: string; inteiro: string; ts: string }[];
+  /** resposta/respostaTs: pedido que o Pedro respondeu e a sessão fechou (ts = hora do --resolvido). */
+  feitoHoje: { texto: string; inteiro: string; ts: string; resposta?: string; respostaTs?: string }[];
   ultimoTs: string;
   discreta: boolean;
 }
@@ -82,7 +90,8 @@ export interface Mestra {
   eventos: EventoMestra[];
   vivas: unknown[];
   frentes: FrenteMestra[];
-  painel: { esperando: PedidoMestra[]; sessoes: CartaoSessao[] };
+  /** esperando = sem resposta ou vencido; respondidos = respondido há menos de 30 min, ainda não fechado. */
+  painel: { esperando: PedidoMestra[]; respondidos?: PedidoMestra[]; sessoes: CartaoSessao[] };
 }
 
 export interface Aberto {

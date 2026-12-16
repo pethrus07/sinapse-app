@@ -319,6 +319,64 @@ test('painel: parou bem depois do relato -> "agora" volta a ser a última fala; 
   assert.doesNotThrow(() => JSON.stringify(p));
 });
 
+test('painel: resposta do Pedro sai do "esperando" (andando, "fazendo"), vence em 30 min e vira "feito hoje" no resolvido', () => {
+  const agora = new Date(2026, 0, 2, 15, 0).getTime();
+  const ts = (min) => new Date(agora - min * 60000).toISOString();
+  const rel = (args, min) => montarRelato(lerArgs(args), { mapa, conta: 'x', agora: new Date(agora - min * 60000), env: {} }).ev;
+  const a = rel(['--frente', 'alfa', '--sessao', 's-resp', '--precisa', 'Mando?'], 20); // respondido há 10 min
+  const b = rel(['--frente', 'beta', '--sessao', 's-venc', '--precisa', 'Publico?'], 60); // respondido há 45 min
+  const c = rel(['--frente', 'gama', '--sessao', 's-mista', '--precisa', 'Um?', '--precisa', 'Dois?'], 20); // um respondido, outro não
+  const d = rel(['--frente', 'alfa', '--sessao', 's-feito', '--precisa', 'Apago?'], 50); // respondido e fechado
+  const e = rel(['--frente', 'alfa', '--sessao', 's-sem', '--precisa', 'Sem resposta?'], 50); // fechado sem resposta
+  const [idA, idB, idC1, idC2, idD, idE] = [a, b, c, c, d, e].map((ev, i) => ev.precisa[i === 3 ? 1 : 0].id);
+  const resp = (id, min, texto, extra = {}) => ({ ts: ts(min), pedido_id: id, sessao: '', resposta: texto, entregue: false, ...extra });
+  const eventos = [
+    b, d, e, a, c,
+    montarResolvido({ resolvido: [idD, idE].join(',') }, { agora: new Date(agora - 5 * 60000), env: {} }),
+  ];
+  const respostas = [
+    resp(idA, 12, 'Não'), resp(idA, 10, 'Sim', { entregue: true, entregue_ts: ts(8) }), // a última vale
+    resp(idB, 45, 'manda'), resp(idC1, 10, 'Não'), resp(idD, 30, 'Sim, apaga', { entregue: true }),
+    resp('zzzzzz', 5, 'de pedido que não existe'),
+  ];
+  // viva parada: o "fazendo o que você pediu" vence o idle da sessão
+  const p = painel(mapa, eventos, [{ sessionId: 's-resp', status: 'idle' }], { agora, respostas });
+  const por = Object.fromEntries(p.sessoes.map((s) => [s.sessao, s]));
+
+  assert.deepEqual(p.esperando.map((x) => [x.id, x.situacao]), [[idB, 'vencido'], [idC2, 'aberto']], 'respondido não espera; vencido volta');
+  assert.deepEqual(p.respondidos.map((x) => x.id).sort(), [idA, idC1].sort());
+  const rA = p.respondidos.find((x) => x.id === idA);
+  assert.deepEqual(rA.resposta, { texto: 'Sim', ts: ts(10), entregue: true, entregueTs: ts(8) });
+  assert.equal(rA.frenteNome, 'Alfa');
+  assert.equal(p.esperando[0].resposta.texto, 'manda');
+
+  assert.equal(por['s-resp'].estado, 'trabalhando');
+  assert.equal(por['s-resp'].selo, 'fazendo');
+  assert.equal(por['s-venc'].estado, 'esperando');
+  assert.equal(por['s-venc'].selo, 'nao-executada');
+  assert.equal(por['s-mista'].estado, 'esperando', 'outro pedido sem resposta segura a sessão em "esperando"');
+  assert.equal(por['s-mista'].selo, '');
+  assert.equal(por['s-feito'].estado, 'parada');
+  assert.equal(por['s-feito'].selo, '');
+  assert.deepEqual(por['s-feito'].feitoHoje, [{ texto: 'Apago?', inteiro: '', ts: ts(5), resposta: 'Sim, apaga', respostaTs: ts(30) }]);
+  assert.deepEqual(por['s-sem'].feitoHoje, [], 'fechado sem resposta não vira "feito"');
+
+  // 25 min depois: a resposta de A passa de 30 min sem o resolvido e volta a esperar
+  const depois = painel(mapa, eventos, [], { agora: agora + 25 * 60000, respostas });
+  const porD = Object.fromEntries(depois.sessoes.map((s) => [s.sessao, s]));
+  assert.equal(porD['s-resp'].estado, 'esperando');
+  assert.equal(porD['s-resp'].selo, 'nao-executada');
+  assert.equal(depois.respondidos.length, 0);
+
+  // resposta dada depois do resolvido não conta como feito; sem respostas, tudo como antes
+  const tarde = painel(mapa, eventos, [], { agora, respostas: [resp(idE, 1, 'tarde')] });
+  assert.deepEqual(tarde.sessoes.find((s) => s.sessao === 's-sem').feitoHoje, []);
+  const sem = painel(mapa, eventos, [], { agora });
+  assert.equal(sem.esperando.length, 4);
+  assert.ok(sem.esperando.every((x) => x.situacao === 'aberto' && !x.resposta));
+  assert.deepEqual(sem.respondidos, []);
+});
+
 /* ---------------- respostas do Pedro pelo painel ---------------- */
 
 const R = await import('./respostas.mjs');

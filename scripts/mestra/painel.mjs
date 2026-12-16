@@ -1,10 +1,14 @@
 // Painel "de uma olhada" da sessão mestra: o que espera o Pedro e um cartão curto por sessão.
 //
 // Entra: mapa, eventos (hook + relato, em ordem) e vivas (`claude agents --json`). Sai:
-//   esperando: [{ id, frente, frenteNome, sessao, sessaoNome, conta, texto, inteiro, ts, origem }]
-//              tudo o que alguma sessão marcou como `precisa`, mais antigo primeiro
-//   sessoes:   [{ sessao, nome, titulo, frente, frenteNome, conta, viva, estado, desde, agora,
-//                 agoraInteiro, feitoHoje: [{ texto, inteiro, ts }], ultimoTs, discreta }]
+//   esperando:  [{ id, frente, frenteNome, sessao, sessaoNome, conta, texto, inteiro, ts, origem, situacao,
+//                  resposta? }] o que espera o Pedro: pedido sem resposta (situacao "aberto") e pedido
+//                  respondido há mais de 30 min que a sessão não fechou ("vencido"), mais antigo primeiro
+//   respondidos: [mesmo formato, situacao "respondido"] o Pedro respondeu há menos de 30 min e a sessão
+//                  ainda não fechou com --resolvido: não conta como "esperando você"
+//   sessoes:    [{ sessao, nome, titulo, frente, frenteNome, conta, viva, estado, selo, agora,
+//                  agoraInteiro, feitoHoje: [{ texto, inteiro, ts, resposta?, respostaTs? }], ultimoTs, discreta }]
+//   (resposta = { texto, ts, entregue, entregueTs }: a última de respostas.jsonl para o pedido)
 //
 // Formatos aceitos (todos convivem no mesmo eventos.jsonl):
 //   relato novo   { origem: "relato", estado, agora, feito: [], precisa: [{ id, texto, inteiro }] }
@@ -16,7 +20,12 @@
 //   - `precisa` de relato novo fica aberto até um `resolvido` (pelo id, ou "tudo" da sessão/frente).
 //   - `espera-ok` de relato antigo vale até a mesma sessão relatar de novo (como era).
 //   - pedido de permissão do hook some com o próximo evento de hook da sessão (como era).
-//   - estado: esperando (tem precisa aberto) > viva (busy = trabalhando, senão parada) > último evento.
+//   - pedido respondido pelo painel (respostas.jsonl) sai do "esperando": a sessão vai para trabalhando com o
+//     selo "fazendo" (fazendo o que você pediu). Passados 30 min da resposta sem o --resolvido, volta para
+//     esperando com o selo "nao-executada" (sua resposta ainda não foi executada): nada some.
+//   - pedido respondido fechado por `resolvido` entra no "feito hoje" da sessão, com a resposta e a hora.
+//   - estado: esperando (tem precisa sem resposta ou vencido) > respondido (trabalhando) > viva (busy =
+//     trabalhando, senão parada) > último evento.
 //   - "agora": a linha do relato novo; se a sessão parou mais de 10 min depois dele, a última fala.
 //   - sessão parada (ou fechada) há mais de 30 min sem precisa = discreta.
 import { createHash } from 'node:crypto';
@@ -25,6 +34,8 @@ import { frenteDe, truncar } from './nucleo.mjs';
 export const LIMITE_LINHA = 120;
 export const AGORA_VALE_MS = 10 * 60_000;
 export const DISCRETA_MS = 30 * 60_000;
+/** Resposta do Pedro que a sessão não fechou em 30 min volta a esperar por ele. */
+export const RESPOSTA_VENCE_MS = 30 * 60_000;
 
 /** id curto e estável de um pedido (6 caracteres base36). */
 export function idPedido(...partes) {
@@ -56,8 +67,21 @@ export function nomeCurto(titulo) {
   return i > 0 && t.slice(i + 3).trim() ? t.slice(i + 3).trim() : t;
 }
 
-export function painel(mapa, eventos, vivas = [], { agora = Date.now() } = {}) {
+export function painel(mapa, eventos, vivas = [], { agora = Date.now(), respostas = [] } = {}) {
   const frentes = mapa?.frentes || [];
+  // respostas do Pedro por pedido, em ordem de hora (a última vale)
+  const respostasDe = new Map();
+  for (const r of respostas) {
+    if (!r || typeof r.pedido_id !== 'string' || !Date.parse(r.ts)) continue;
+    if (!respostasDe.has(r.pedido_id)) respostasDe.set(r.pedido_id, []);
+    respostasDe.get(r.pedido_id).push(r);
+  }
+  for (const l of respostasDe.values()) l.sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
+  const respostaAte = (id, ateMs) => {
+    const l = respostasDe.get(id) || [];
+    for (let i = l.length - 1; i >= 0; i--) if (Date.parse(l[i].ts) <= ateMs) return l[i];
+    return null;
+  };
   const nomeFrente = (id) => frentes.find((f) => f.id === id)?.nome || (id && id !== 'sem-frente' ? id : 'Sem frente');
   const sessoes = new Map();
   const abertos = new Map(); // id -> pedido
@@ -68,14 +92,30 @@ export function painel(mapa, eventos, vivas = [], { agora = Date.now() } = {}) {
     return sessoes.get(chave);
   };
   const fechar = (pred) => {
-    for (const [id, p] of abertos) if (pred(p)) abertos.delete(id);
+    const fechados = [];
+    for (const [id, p] of abertos)
+      if (pred(p)) {
+        abertos.delete(id);
+        fechados.push(p);
+      }
+    return fechados;
   };
 
   for (const ev of eventos) {
     if (ev.tipo === 'resolvido') {
       const r = ev.resolve;
-      if (r === 'tudo') fechar((p) => (ev.sessao ? p.sessao === ev.sessao : ev.frente ? p.frente === ev.frente : false));
-      else for (const id of [].concat(r || [])) abertos.delete(String(id));
+      const ids = r === 'tudo' ? null : new Set([].concat(r || []).map(String));
+      const fechados = fechar((p) =>
+        ids ? ids.has(p.id) : ev.sessao ? p.sessao === ev.sessao : ev.frente ? p.frente === ev.frente : false,
+      );
+      // pedido que o Pedro respondeu e a sessão fechou: vira "feito hoje", com a resposta dada
+      const evMs = Date.parse(ev.ts) || 0;
+      if (evMs && mesmoDia(evMs, agora))
+        for (const p of fechados) {
+          const resp = respostaAte(p.id, evMs);
+          if (resp && sessoes.has(p.sessao))
+            sessoes.get(p.sessao).feitoHoje.push({ texto: p.texto, inteiro: p.inteiro || '', ts: ev.ts, resposta: resp.resposta, respostaTs: resp.ts });
+        }
       continue;
     }
     const frente = ev.frente || frenteDe({ sessao: ev.sessao, titulo: ev.titulo, cwd: ev.cwd }, mapa)?.id || '';
@@ -137,15 +177,34 @@ export function painel(mapa, eventos, vivas = [], { agora = Date.now() } = {}) {
     }
   }
 
-  const pedidosDa = (chave) => [...abertos.values()].filter((p) => p.sessao === chave);
+  // situação de cada pedido aberto pela última resposta do Pedro
+  for (const p of abertos.values()) {
+    const r = respostaAte(p.id, agora);
+    if (!r) {
+      p.situacao = 'aberto';
+      continue;
+    }
+    p.resposta = { texto: r.resposta, ts: r.ts, entregue: !!r.entregue, entregueTs: r.entregue_ts || '' };
+    p.situacao = agora - Date.parse(r.ts) > RESPOSTA_VENCE_MS ? 'vencido' : 'respondido';
+  }
+  const todosDa = (chave) => [...abertos.values()].filter((p) => p.sessao === chave);
+  const pedidosDa = (chave) => todosDa(chave).filter((p) => p.situacao !== 'respondido');
   const lista = [];
   for (const s of sessoes.values()) {
     const ultimoMs = Date.parse(s.ultimoTs || 0) || 0;
-    if (!s.viva && !(ultimoMs && mesmoDia(ultimoMs, agora)) && !pedidosDa(s.sessao).length) continue;
+    if (!s.viva && !(ultimoMs && mesmoDia(ultimoMs, agora)) && !todosDa(s.sessao).length) continue;
 
+    const aguardando = pedidosDa(s.sessao);
+    const respondidos = todosDa(s.sessao).length - aguardando.length;
     let estado;
-    if (pedidosDa(s.sessao).length) estado = 'esperando';
-    else if (s.viva) estado = /busy|running|working/i.test(s.viva.status) ? 'trabalhando' : 'parada';
+    let selo = '';
+    if (aguardando.length) {
+      estado = 'esperando';
+      if (aguardando.every((p) => p.situacao === 'vencido')) selo = 'nao-executada';
+    } else if (respondidos) {
+      estado = 'trabalhando';
+      selo = 'fazendo';
+    } else if (s.viva) estado = /busy|running|working/i.test(s.viva.status) ? 'trabalhando' : 'parada';
     else {
       const rMs = Date.parse(s.relato?.ts || 0) || 0;
       const hMs = Date.parse(s.hook?.ts || 0) || 0;
@@ -181,6 +240,7 @@ export function painel(mapa, eventos, vivas = [], { agora = Date.now() } = {}) {
       conta: s.conta,
       viva: !!s.viva,
       estado,
+      selo,
       agora: agoraTxt,
       agoraInteiro,
       feitoHoje: s.feitoHoje,
@@ -195,19 +255,21 @@ export function painel(mapa, eventos, vivas = [], { agora = Date.now() } = {}) {
   );
 
   const porSessao = new Map(lista.map((s) => [s.sessao, s]));
-  const esperando = [...abertos.values()]
-    .map((p) => {
-      const s = porSessao.get(p.sessao) || sessoes.get(p.sessao);
-      const frente = p.frente || s?.frente || 'sem-frente';
-      return {
-        ...p,
-        frente,
-        frenteNome: nomeFrente(frente),
-        sessaoNome: s ? s.nome || nomeCurto(s.titulo) : '',
-        conta: s?.conta || '',
-      };
-    })
-    .sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts));
+  const completar = (p) => {
+    const s = porSessao.get(p.sessao) || sessoes.get(p.sessao);
+    const frente = p.frente || s?.frente || 'sem-frente';
+    return {
+      ...p,
+      frente,
+      frenteNome: nomeFrente(frente),
+      sessaoNome: s ? s.nome || nomeCurto(s.titulo) : '',
+      conta: s?.conta || '',
+    };
+  };
+  const porHora = (a, b) => Date.parse(a.ts) - Date.parse(b.ts);
+  const todos = [...abertos.values()].map(completar).sort(porHora);
+  const esperando = todos.filter((p) => p.situacao !== 'respondido');
+  const respondidos = todos.filter((p) => p.situacao === 'respondido');
 
-  return { esperando, sessoes: lista };
+  return { esperando, respondidos, sessoes: lista };
 }

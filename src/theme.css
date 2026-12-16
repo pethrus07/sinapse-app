@@ -1585,3 +1585,20 @@ li.ai-alvo-ativo:hover, .ai-ativo.ai-alvo-ativo:hover { background: rgba(255,255
   .mv-corrigir { min-height: 44px; }
 }
 .mv-leg-toque { background: var(--soft); width: 9px; height: 9px; }
+
+/* Pedido respondido (16/12/2026): selo no bloco, resposta na gaveta, "feito hoje" com a resposta.
+   Verde = fazendo o que você pediu; âmbar fraco (#A8885C, COR_VENCIDO) = resposta ainda não executada. */
+.mv-bloco.com-selo .mv-bloco-estado { grid-row: 1 / span 3; }
+.mv-selo { grid-column: 1; font-size: 12px; font-weight: 600; line-height: 1.3; }
+.mv-selo-fazendo { color: #4CC38A; }
+.mv-selo-nao-executada { color: #A8885C; }
+.mv-leg-respondido { background: var(--bg); box-shadow: inset 0 0 0 2.5px #4CC38A; width: 11px; height: 11px; }
+.mv-pedido.vencido { background: rgba(168, 136, 92, 0.12); }
+.mv-pedido.vencido .mv-resposta-estado { color: #A8885C; }
+.mv-resposta-rot { color: var(--soft); }
+.mv-resposta-meta { margin: 2px 0 0; }
+.mv-feitos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; width: 100%; }
+.mv-feito { display: flex; flex-direction: column; gap: 3px; }
+.mv-feito-texto { margin: 0; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
+.mv-feito-hora { color: var(--faint); font-variant-numeric: tabular-nums; margin-right: 10px; }
+.mv-feito-meta { margin: 0; padding-left: 50px; }

@@ -156,6 +156,13 @@ VAULT_PATH=/caminho npm run dev   # README.md:39 — vault em outro lugar
   `RESPOSTA <pedido_id> <frente> <sessao> :: <pergunta curta> => <resposta>`, pendentes de antes primeiro) e
   entrega por SendMessage: o relato agora grava o nome vivo da sessão (`--nome`, senão
   `<CONFIG>/sessions/*.json`, senão `claude agents --json`) como `titulo`/`sessaoNome`. Prints `26…27-mestra-*.png`.
+  **Pedido respondido** (16/12/2026, o Pedro: "respondi Sim e ele não mudou de etapa no kanban"): `painel.mjs` lê as
+  respostas (`painel(..., { respostas })`) e dá a cada pedido `situacao` aberto / respondido / vencido. Respondido
+  (menos de 30 min, `RESPOSTA_VENCE_MS`) sai de `esperando` para `respondidos` e a sessão vai para trabalhando
+  com `selo: 'fazendo'` (Andando, "fazendo o que você pediu"; o nó do Mapa não fica âmbar). Passados 30 min sem
+  `--resolvido`, volta a `esperando` com `selo: 'nao-executada'` (âmbar fraco `COR_VENCIDO`). O `resolvido` de
+  pedido respondido entra no `feitoHoje` com `resposta`/`respostaTs` (gaveta: "Feito hoje"); a Linha do dia marca a
+  hora da resposta. `/api/mestra/responder` aceita também pedido de `respondidos` ("Corrigir"). Prints `27…30-mestra-*.png`.
 - `e2e/tests/frentes.spec.ts` escreve numa **cópia temporária** do vault: sobe um Vite próprio na
   porta 5174 com `VAULT_PATH` (a cópia), `INDEX_OUT` (índice fora de `src/data`) e `PROJETOS_PATH`
   (as pastas reais, só leitura do git), e no fim confere que o `git status` do vault real não mudou.

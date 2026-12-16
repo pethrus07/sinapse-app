@@ -20,7 +20,10 @@ import {
 import {
   COLUNAS,
   COR_ESTADO,
+  COR_RESPONDIDO,
+  COR_VENCIDO,
   ROTULO_COLUNA,
+  ROTULO_SELO,
   VISTAS,
   colunaDoEstado,
   colunasDoQuadro,
@@ -45,7 +48,9 @@ import {
 // Clique num bloco ou nó abre a gaveta lateral: os pedidos ("Abrir sessão", "Já resolvi") e o "agora".
 // Cada pedido se responde ali mesmo (Sim, Não, atalhos ou texto curto): a resposta vai para
 // ~/.sinapse/mestra/respostas.jsonl, a sessão mestra entrega à sessão dona e o pedido fica
-// "respondido · aguardando a sessão" até ela fechar com --resolvido.
+// Pedido respondido deixa de esperar o Pedro: o bloco vai para Andando ("fazendo o que você pediu") até a
+// sessão fechar com --resolvido (aí entra no "feito hoje"); 30 min sem fechar, volta para Esperando você
+// em âmbar mais fraco ("sua resposta ainda não foi executada").
 // Regra de UI do Pedro: essencial à vista, o resto na gaveta; um sinal por informação; sem texto longo.
 
 const ATUALIZA_MS = 15_000;
@@ -222,6 +227,9 @@ function Legenda({ linha }: { linha?: boolean }) {
           <li>
             <span className="mv-leg-losango" aria-hidden="true" /> passou a esperar você
           </li>
+          <li>
+            <span className="mv-leg-ponto mv-leg-respondido" aria-hidden="true" /> você respondeu
+          </li>
         </>
       ) : (
         COLUNAS.map((c) => (
@@ -286,20 +294,28 @@ function Quadro({ colunas, cor, onAbrir }: { colunas: Record<Coluna, BlocoQuadro
 function Bloco({ b, coluna, cor, onAbrir }: { b: BlocoQuadro; coluna: Coluna; cor: string; onAbrir: () => void }) {
   const s = b.sessao;
   const n = b.pedidos.length;
+  // o selo vem do servidor; o quadro deduz o mesmo dos pedidos (vale também para dado de antes do selo)
+  const selo = coluna === 'esperando' ? (b.vencido ? 'nao-executada' : '') : coluna === 'andando' && b.respondidos.length ? 'fazendo' : '';
   return (
     <button
-      className={'mv-bloco' + (s.discreta ? ' discreta' : '')}
+      className={'mv-bloco' + (s.discreta ? ' discreta' : '') + (selo ? ' com-selo' : '')}
       style={{ ['--mv-frente' as string]: cor }}
       onClick={onAbrir}
       data-testid="mv-bloco"
-      aria-label={`${s.nome}, ${s.frenteNome}${n ? `, ${n} ${n === 1 ? 'pedido' : 'pedidos'}` : ''}`}
+      data-selo={selo || undefined}
+      aria-label={`${s.nome}, ${s.frenteNome}${n ? `, ${n} ${n === 1 ? 'pedido' : 'pedidos'}` : ''}${selo ? ', ' + ROTULO_SELO[selo] : ''}`}
       title={s.titulo || s.nome}
     >
       <span className="mv-bloco-frente">{rotuloCurto(s.frenteNome, 22)}</span>
       <span className="mv-bloco-nome">{s.nome}</span>
+      {selo && (
+        <span className={'mv-selo mv-selo-' + selo} data-testid="mv-selo">
+          {ROTULO_SELO[selo]}
+        </span>
+      )}
       <span className="mv-bloco-estado">
         {coluna === 'esperando' ? (
-          <span className="mv-numero" aria-hidden="true">
+          <span className="mv-numero" aria-hidden="true" style={b.vencido ? { background: COR_VENCIDO } : undefined}>
             {n}
           </span>
         ) : (
@@ -347,7 +363,7 @@ function Mapa({ dados, onAbrir }: { dados: Mestra; onAbrir: (frente: string) => 
               y1={pos.centro.y}
               x2={pos.nos[i].x}
               y2={pos.nos[i].y}
-              stroke={n.estado === 'esperando' ? COR_ESTADO.esperando : 'var(--line)'}
+              stroke={n.estado === 'esperando' ? (n.vencido ? COR_VENCIDO : COR_ESTADO.esperando) : 'var(--line)'}
               strokeOpacity={n.estado === 'esperando' ? 0.55 : 1}
               strokeWidth={n.estado === 'esperando' ? 2 : 1.25}
             />
@@ -363,7 +379,7 @@ function Mapa({ dados, onAbrir }: { dados: Mestra; onAbrir: (frente: string) => 
           </g>
           {nos.map((n, i) => {
             const p = pos.nos[i];
-            const corNo = n.apagada ? 'var(--panel2)' : COR_ESTADO[n.estado];
+            const corNo = n.apagada ? 'var(--panel2)' : n.vencido ? COR_VENCIDO : COR_ESTADO[n.estado];
             const pontos = orbita(n.sessoes.length, R + 9);
             const rotulo = rotuloCurto(n.nome, estreito ? 12 : 18);
             const abre = () => onAbrir(n.id);
@@ -375,6 +391,7 @@ function Mapa({ dados, onAbrir }: { dados: Mestra; onAbrir: (frente: string) => 
                 tabIndex={0}
                 data-testid="mv-no"
                 data-estado={n.apagada ? 'apagada' : n.estado}
+                data-vencido={n.vencido ? 'sim' : undefined}
                 aria-label={`${n.nome}: ${n.apagada ? 'sem sessão hoje' : n.estado === 'esperando' ? 'espera você' : n.estado}${n.pedidos ? `, ${n.pedidos} ${n.pedidos === 1 ? 'pedido' : 'pedidos'}` : ''}`}
                 onClick={abre}
                 onKeyDown={(e) => {
@@ -392,7 +409,7 @@ function Mapa({ dados, onAbrir }: { dados: Mestra; onAbrir: (frente: string) => 
                   </text>
                 )}
                 {pontos.map((o, k) => (
-                  <circle key={k} cx={p.x + o.x} cy={p.y + o.y} r={4} fill={COR_ESTADO[n.sessoes[k].coluna]} stroke="var(--bg)" strokeWidth={1.5} />
+                  <circle key={k} cx={p.x + o.x} cy={p.y + o.y} r={4} fill={n.sessoes[k].vencido ? COR_VENCIDO : COR_ESTADO[n.sessoes[k].coluna]} stroke="var(--bg)" strokeWidth={1.5} />
                 ))}
                 <text x={p.x} y={p.y < pos.centro.y ? p.y - R - (estreito ? 18 : 20) : p.y + R + (estreito ? 24 : 27)} textAnchor="middle" className="mv-no-rot">
                   {rotulo}
@@ -417,7 +434,10 @@ const hh = (t: number) => {
 function Linha({ dados, cor, onAbrir }: { dados: Mestra; cor: (f: string) => string; onAbrir: (sessao: string) => void }) {
   const caixa = useRef<HTMLDivElement>(null);
   const W = useLargura(caixa);
-  const l = useMemo(() => linhaDoDia(dados.eventos, dados.painel.sessoes), [dados]);
+  const l = useMemo(
+    () => linhaDoDia(dados.eventos, dados.painel.sessoes, Date.now(), [...dados.painel.esperando, ...(dados.painel.respondidos || [])]),
+    [dados],
+  );
   const estreito = W > 0 && W < 560;
   const rotW = estreito ? 0 : 200;
   const linhaH = estreito ? 52 : 40;
@@ -504,6 +524,20 @@ function Linha({ dados, cor, onAbrir }: { dados: Mestra; cor: (f: string) => str
                       <title>{`passou a esperar você às ${hh(t)}`}</title>
                     </rect>
                   ))}
+                  {f.respostas.map((t, k) => (
+                    <circle
+                      key={'r' + k}
+                      cx={x(new Date(t))}
+                      cy={yb}
+                      r={5}
+                      fill="var(--bg)"
+                      stroke={COR_RESPONDIDO}
+                      strokeWidth={2.5}
+                      data-testid="mv-respondido"
+                    >
+                      <title>{`você respondeu às ${hh(t)}`}</title>
+                    </circle>
+                  ))}
                 </g>
               );
             })}
@@ -558,11 +592,13 @@ function GavetaLateral({
   }, [onFechar]);
 
   const { esperando, sessoes } = dados.painel;
+  const respondidosTodos = dados.painel.respondidos || [];
   let frenteId: string;
   let frenteNome: string;
   let titulo: string;
   let lista: CartaoSessao[];
   let pedidos: PedidoMestra[];
+  let respondidos: PedidoMestra[];
   if (gaveta.tipo === 'sessao') {
     const s = sessoes.find((x) => x.sessao === gaveta.id);
     frenteId = s?.frente || 'sem-frente';
@@ -570,6 +606,7 @@ function GavetaLateral({
     titulo = s?.nome || 'Sessão';
     lista = s ? [s] : [];
     pedidos = esperando.filter((p) => p.sessao === gaveta.id);
+    respondidos = respondidosTodos.filter((p) => p.sessao === gaveta.id);
   } else {
     const f = dados.frentes.find((x) => x.id === gaveta.id);
     frenteId = gaveta.id;
@@ -577,8 +614,14 @@ function GavetaLateral({
     titulo = rotuloCurto(frenteNome, 40);
     lista = sessoes.filter((s) => s.frente === gaveta.id);
     pedidos = esperando.filter((p) => p.frente === gaveta.id);
+    respondidos = respondidosTodos.filter((p) => p.frente === gaveta.id);
   }
   const podeAbrir = frenteId !== 'sem-frente';
+  const comPedido = new Set([...pedidos, ...respondidos].map((p) => p.sessao));
+  const feitos = lista
+    .flatMap((s) => s.feitoHoje.map((f) => ({ ...f, sessaoNome: s.nome })))
+    .sort((a, b) => (Date.parse(b.ts) || 0) - (Date.parse(a.ts) || 0));
+  const FEITOS_A_VISTA = 4;
 
   return (
     <div className="mv-gaveta-fundo" onClick={onFechar}>
@@ -614,6 +657,17 @@ function GavetaLateral({
           </section>
         )}
 
+        {respondidos.length > 0 && (
+          <section className="mv-gav-sec" aria-label="Fazendo o que você pediu">
+            <h3 className="mv-gav-sub">Fazendo o que você pediu</h3>
+            <ul className="mv-pedidos">
+              {respondidos.map((p) => (
+                <Pedido key={p.id} p={p} ocupado={ocupado} onAbrir={onAbrir} onResolver={onResolver} onResponder={onResponder} />
+              ))}
+            </ul>
+          </section>
+        )}
+
         <section className="mv-gav-sec" aria-label="Agora">
           <h3 className="mv-gav-sub">Agora</h3>
           {lista.length === 0 ? (
@@ -632,7 +686,7 @@ function GavetaLateral({
                     {s.agora || 'sem relato ainda'}
                   </p>
                   <p className="fr-linha-meta">{fmtQuando(s.ultimoTs)}</p>
-                  {podeAbrir && pedidos.every((p) => p.sessao !== s.sessao) && (
+                  {podeAbrir && !comPedido.has(s.sessao) && (
                     <button className="ms-botao" disabled={ocupado} onClick={() => onAbrir(s.frente, s.frenteNome, s.sessao, s.conta)}>
                       Abrir sessão
                     </button>
@@ -647,6 +701,27 @@ function GavetaLateral({
             </button>
           )}
         </section>
+
+        {feitos.length > 0 && (
+          <section className="mv-gav-sec" aria-label="Feito hoje" data-testid="mv-feitos">
+            <h3 className="mv-gav-sub">Feito hoje · {feitos.length}</h3>
+            <ul className="mv-feitos">
+              {feitos.slice(0, FEITOS_A_VISTA).map((f, i) => (
+                <Feito key={i} f={f} mostrarSessao={gaveta.tipo === 'frente'} />
+              ))}
+            </ul>
+            {feitos.length > FEITOS_A_VISTA && (
+              <details className="fr-mais">
+                <summary>Mais · {feitos.length - FEITOS_A_VISTA}</summary>
+                <ul className="mv-feitos">
+                  {feitos.slice(FEITOS_A_VISTA).map((f, i) => (
+                    <Feito key={i} f={f} mostrarSessao={gaveta.tipo === 'frente'} />
+                  ))}
+                </ul>
+              </details>
+            )}
+          </section>
+        )}
       </aside>
     </div>
   );
@@ -670,6 +745,7 @@ function Pedido({
   const [texto, setTexto] = useState('');
   const [corrigir, setCorrigir] = useState(false);
   const respondido = !!p.resposta && !corrigir;
+  const vencido = p.situacao === 'vencido';
   const enviar = async (r: string) => {
     const t = r.trim();
     if (!t || ocupado) return;
@@ -679,14 +755,29 @@ function Pedido({
     }
   };
   return (
-    <li className={'mv-pedido' + (respondido ? ' respondido' : '')} data-testid="espera-ok" data-respondido={respondido ? 'sim' : undefined}>
+    <li
+      className={'mv-pedido' + (respondido ? (vencido ? ' vencido' : ' respondido') : '')}
+      data-testid="espera-ok"
+      data-respondido={respondido ? 'sim' : undefined}
+      data-situacao={p.situacao || undefined}
+    >
       <p className="mv-pedido-texto" title={p.inteiro || undefined}>
         {p.texto}
       </p>
       {respondido ? (
         <div className="mv-resposta" data-testid="mv-resposta">
-          <p className="mv-resposta-estado">{p.resposta!.entregue ? 'respondido · entregue à sessão' : 'respondido · aguardando a sessão'}</p>
-          <p className="mv-resposta-texto">{p.resposta!.texto}</p>
+          <p className="mv-resposta-estado">{vencido ? ROTULO_SELO['nao-executada'] : ROTULO_SELO.fazendo}</p>
+          <p className="mv-resposta-texto">
+            <span className="mv-resposta-rot">Você: </span>
+            {p.resposta!.texto}
+          </p>
+          <p className="fr-linha-meta mv-resposta-meta" data-testid="mv-resposta-meta">
+            respondido às {hh(Date.parse(p.resposta!.ts))} · {fmtQuando(p.resposta!.ts)}
+            {' · '}
+            {p.resposta!.entregue
+              ? `entregue à sessão${p.resposta!.entregueTs ? ' às ' + hh(Date.parse(p.resposta!.entregueTs)) : ''}`
+              : 'ainda não entregue à sessão'}
+          </p>
           <button className="fr-link mv-corrigir" disabled={ocupado} onClick={() => setCorrigir(true)}>
             Corrigir
           </button>
@@ -736,6 +827,26 @@ function Pedido({
           </button>
         )}
       </div>
+    </li>
+  );
+}
+
+/* ---------- um item do "feito hoje" ---------- */
+
+function Feito({ f, mostrarSessao }: { f: CartaoSessao['feitoHoje'][number] & { sessaoNome: string }; mostrarSessao: boolean }) {
+  return (
+    <li className="mv-feito" data-testid="mv-feito">
+      <p className="mv-feito-texto" title={f.inteiro || undefined}>
+        <span className="mv-feito-hora">{hh(Date.parse(f.ts))}</span>
+        {f.texto}
+      </p>
+      {(f.resposta || mostrarSessao) && (
+        <p className="fr-linha-meta mv-feito-meta">
+          {f.resposta ? `você respondeu "${f.resposta}"${f.respostaTs ? ' às ' + hh(Date.parse(f.respostaTs)) : ''}` : ''}
+          {f.resposta && mostrarSessao ? ' · ' : ''}
+          {mostrarSessao ? f.sessaoNome : ''}
+        </p>
+      )}
     </li>
   );
 }

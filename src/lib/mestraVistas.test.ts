@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CartaoSessao, EventoMestra, PedidoMestra } from './mestra.ts';
 import {
-  COLUNAS, COR_ESTADO, PALETA_FRENTES, colunasDoQuadro, corDaFrente, frentesDoMapa, hashDaVista, layoutMapa, linhaDoDia, orbita, rotuloCurto, vistaDoHash,
+  COLUNAS, COR_ESTADO, COR_VENCIDO, PALETA_FRENTES, colunasDoQuadro, corDaFrente, frentesDoMapa, hashDaVista, layoutMapa, linhaDoDia, orbita, rotuloCurto, vistaDoHash,
 } from './mestraVistas.ts';
 
 const H = (h: number, m = 0) => {
@@ -68,6 +68,64 @@ test('quadro: três colunas pelo estado; esperando vem dos pedidos, com o númer
   assert.deepEqual(q.parado.map((b) => b.sessao.sessao), ['gggg', 'ffff', 'eeee']); // discreta no fim
   const total = COLUNAS.reduce((n, c) => n + q[c].length, 0);
   assert.equal(total, painel.sessoes.length);
+});
+
+test('quadro: pedido respondido vai para Andando; entregue segue lá; vencido volta para Esperando, depois dos abertos', () => {
+  const resp = (min: number, entregue = false) => ({ texto: 'Sim', ts: iso(H(14) - min * 60_000), entregue, entregueTs: entregue ? iso(H(14)) : '' });
+  const painel = {
+    esperando: [
+      P({ id: 'v1', sessao: 'vvvv', ts: iso(H(8)), situacao: 'vencido', resposta: resp(45) }), // mais antigo, mas vencido: depois
+      P({ id: 'a1', sessao: 'aaaa', ts: iso(H(9)), situacao: 'aberto' }),
+      P({ id: 'm1', sessao: 'mmmm', ts: iso(H(9)), situacao: 'aberto' }),
+      P({ id: 'm3', sessao: 'mmmm', ts: iso(H(9)), situacao: 'vencido', resposta: resp(40) }),
+    ],
+    respondidos: [
+      P({ id: 'r1', sessao: 'rrrr', situacao: 'respondido', resposta: resp(5) }),
+      P({ id: 'e1', sessao: 'eeee', situacao: 'respondido', resposta: resp(10, true) }), // entregue: segue andando
+      P({ id: 'm2', sessao: 'mmmm', situacao: 'respondido', resposta: resp(5) }),
+    ],
+    sessoes: [
+      C({ sessao: 'vvvv', estado: 'esperando', selo: 'nao-executada' }),
+      C({ sessao: 'aaaa', estado: 'esperando' }),
+      C({ sessao: 'mmmm', estado: 'esperando' }),
+      C({ sessao: 'rrrr', estado: 'parada', ultimoTs: iso(H(11)) }), // o quadro não depende do estado do servidor
+      C({ sessao: 'eeee', estado: 'trabalhando', selo: 'fazendo', ultimoTs: iso(H(12)) }),
+      C({ sessao: 'ffff', estado: 'parada', feitoHoje: [{ texto: 'ok?', inteiro: '', ts: iso(H(13)), resposta: 'Sim', respostaTs: iso(H(12)) }] }),
+    ],
+  };
+  const q = colunasDoQuadro(painel);
+  assert.deepEqual(q.esperando.map((b) => [b.sessao.sessao, b.pedidos.length, b.vencido]), [['mmmm', 2, false], ['aaaa', 1, false], ['vvvv', 1, true]]);
+  assert.deepEqual(q.andando.map((b) => [b.sessao.sessao, b.respondidos.length]), [['eeee', 1], ['rrrr', 1]]);
+  assert.equal(q.esperando[0].respondidos.length, 1, 'o respondido de uma sessão que ainda espera fica no bloco, sem tirar da coluna');
+  assert.deepEqual(q.parado.map((b) => b.sessao.sessao), ['ffff'], 'fechado com resposta: regra normal');
+  // mapa: respondido não conta nem pinta; vencido sozinho pinta de âmbar fraco
+  const nos = frentesDoMapa([{ id: 'alfa', nome: 'Alfa' }, { id: 'beta', nome: 'Beta' }], {
+    esperando: [P({ id: 'v', sessao: 'vvvv', frente: 'beta', situacao: 'vencido', resposta: resp(45) })],
+    respondidos: [P({ id: 'r', sessao: 'rrrr', frente: 'alfa', situacao: 'respondido', resposta: resp(5) })],
+    sessoes: [C({ sessao: 'rrrr', frente: 'alfa', estado: 'trabalhando' }), C({ sessao: 'vvvv', frente: 'beta', estado: 'esperando' })],
+  });
+  assert.deepEqual(nos.map((n) => [n.id, n.estado, n.pedidos, n.vencido]), [['alfa', 'andando', 0, false], ['beta', 'esperando', 1, true]]);
+  assert.deepEqual(nos[1].sessoes, [{ sessao: 'vvvv', coluna: 'esperando', vencido: true }]);
+  assert.deepEqual(nos[0].sessoes, [{ sessao: 'rrrr', coluna: 'andando' }]);
+  assert.notEqual(COR_VENCIDO, COR_ESTADO.esperando);
+  assert.ok(!PALETA_FRENTES.includes(COR_VENCIDO));
+});
+
+test('linha do dia: marca de "respondido" na hora da resposta (aberto ou já feito)', () => {
+  const agora = H(15);
+  const l = linhaDoDia(
+    [E({ sessao: 'aaaa', tipo: 'inicio', ts: iso(H(9)) })],
+    [C({ sessao: 'aaaa', estado: 'trabalhando' }), C({ sessao: 'bbbb', feitoHoje: [{ texto: 'x', inteiro: '', ts: iso(H(13)), resposta: 'Sim', respostaTs: iso(H(12, 30)) }] })],
+    agora,
+    [
+      P({ sessao: 'aaaa', situacao: 'respondido', resposta: { texto: 'Sim', ts: iso(H(14, 50)), entregue: false } }),
+      P({ sessao: 'aaaa', situacao: 'aberto' }),
+      P({ sessao: 'aaaa', situacao: 'respondido', resposta: { texto: 'velha', ts: iso(agora - 2 * 86400_000), entregue: false } }), // outro dia
+    ],
+  );
+  assert.deepEqual(l.faixas[0].respostas, [H(14, 50)]);
+  assert.deepEqual(l.faixas[1].respostas, [H(12, 30)]);
+  assert.deepEqual(linhaDoDia([], [C({ sessao: 'aaaa' })], agora).faixas[0].respostas, []);
 });
 
 test('mapa: estado do nó, pedidos, órbita e frente apagada', () => {

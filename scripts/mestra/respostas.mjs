@@ -1,8 +1,8 @@
 // Respostas do Pedro aos pedidos das sessões, dadas pelo painel (POST /api/mestra/responder).
 //
 // A sessão mestra lê daqui e entrega à sessão dona (SendMessage pelo nome ou id), que segue o trabalho
-// e fecha o pedido com `relatar.mjs --resolvido <id>`. Até lá o painel mostra o pedido como
-// "respondido · aguardando a sessão".
+// e fecha o pedido com `relatar.mjs --resolvido <id>`. Até lá o painel põe a sessão em "Andando" (fazendo o
+// que você pediu); passados 30 min sem o --resolvido, volta a "Esperando você" (painel.mjs).
 //
 //   node respostas.mjs --pendentes          JSON das respostas ainda não entregues
 //   node respostas.mjs --entregue <id>[,<id>...]   marca entregues as respostas desses pedidos
