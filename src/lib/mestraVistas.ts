@@ -1,0 +1,227 @@
+/* Sessão mestra: as três vistas do painel (Quadro, Mapa, Linha do dia). Só lógica pura, testada em
+   mestraVistas.test.ts com dados falsos. Nenhuma frente, sessão ou cliente aqui: tudo vem do
+   GET /api/mestra (o mapa mora no vault). */
+import type { CartaoSessao, EventoMestra, FrenteMestra, PedidoMestra } from './mestra.ts';
+
+export type Vista = 'quadro' | 'mapa' | 'linha';
+export const VISTAS: { id: Vista; rotulo: string }[] = [
+  { id: 'quadro', rotulo: 'Quadro' },
+  { id: 'mapa', rotulo: 'Mapa' },
+  { id: 'linha', rotulo: 'Linha do dia' },
+];
+/** #/frentes/sessoes = Quadro; #/frentes/sessoes/mapa; #/frentes/sessoes/linha. */
+export function vistaDoHash(hash: string): Vista {
+  const m = /^#\/frentes\/sessoes\/(mapa|linha)\b/.exec(hash);
+  return m ? (m[1] as Vista) : 'quadro';
+}
+export const hashDaVista = (v: Vista) => (v === 'quadro' ? '/frentes/sessoes' : `/frentes/sessoes/${v}`);
+
+/* ---------- cores ---------- */
+
+/** Estado das colunas e dos nós. Cores conferidas contra o fundo do tema (#0C0E14 e #11141C):
+    âmbar 8,5:1, verde 8,3:1, cinza 5,0:1 contra #11141C (WCAG AA para texto). Número dentro do
+    círculo de estado vai em #0C0E14 (8,9 / 8,7 / 5,2:1). Medido 16/12/2026. */
+export type Coluna = 'esperando' | 'andando' | 'parado';
+export const COR_ESTADO: Record<Coluna, string> = { esperando: '#E8A33D', andando: '#4CC38A', parado: '#7E8595' };
+export const ROTULO_COLUNA: Record<Coluna, string> = { esperando: 'Esperando você', andando: 'Andando', parado: 'Parado' };
+export const COLUNAS: Coluna[] = ['esperando', 'andando', 'parado'];
+
+/** Paleta das frentes (cor fixa pela ordem da frente no mapa). Sem âmbar, verde puro e cinza, que são
+    dos estados. Todas com contraste ≥ 6,6:1 contra os fundos do tema (medido 16/12/2026). */
+export const PALETA_FRENTES = ['#6FA8F5', '#B4A6F7', '#EE7F9C', '#3FC9D6', '#C3D162', '#F08F6A', '#D58CE3', '#8FB3C9', '#D9B38C', '#7FD6C2'];
+export const COR_SEM_FRENTE = '#9AA1B2';
+
+export function corDaFrente(id: string, frentes: Pick<FrenteMestra, 'id'>[]): string {
+  if (!id || id === 'sem-frente') return COR_SEM_FRENTE;
+  const reais = frentes.filter((f) => f.id !== 'sem-frente');
+  const i = reais.findIndex((f) => f.id === id);
+  if (i >= 0) return PALETA_FRENTES[i % PALETA_FRENTES.length];
+  let h = 0;
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return PALETA_FRENTES[h % PALETA_FRENTES.length];
+}
+
+/** "Nome (detalhe, detalhe)" -> "Nome"; corta em `n` com "…". */
+export function rotuloCurto(nome: string, n = 16): string {
+  let t = String(nome || '').trim();
+  const corte = t.search(/\s[(·—–]/);
+  if (corte > 0) t = t.slice(0, corte).trim();
+  return t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t;
+}
+
+/* ---------- Quadro ---------- */
+
+export const colunaDoEstado = (e: CartaoSessao['estado']): Coluna =>
+  e === 'esperando' ? 'esperando' : e === 'trabalhando' ? 'andando' : 'parado';
+
+export interface BlocoQuadro {
+  sessao: CartaoSessao;
+  pedidos: PedidoMestra[];
+}
+
+/** Agrupa as sessões do painel nas 3 colunas. Esperando: mais pedidos e mais antigo primeiro;
+    Andando: mais recente primeiro; Parado: discretas no fim, mais recente primeiro. */
+export function colunasDoQuadro(painel: { esperando: PedidoMestra[]; sessoes: CartaoSessao[] }): Record<Coluna, BlocoQuadro[]> {
+  const out: Record<Coluna, BlocoQuadro[]> = { esperando: [], andando: [], parado: [] };
+  for (const s of painel.sessoes) {
+    const pedidos = painel.esperando.filter((p) => p.sessao === s.sessao);
+    const col = pedidos.length ? 'esperando' : colunaDoEstado(s.estado === 'esperando' ? 'parada' : s.estado);
+    out[col].push({ sessao: s, pedidos });
+  }
+  const ms = (t: string) => Date.parse(t || '') || 0;
+  const maisAntigo = (b: BlocoQuadro) => Math.min(...b.pedidos.map((p) => ms(p.ts)));
+  out.esperando.sort((a, b) => b.pedidos.length - a.pedidos.length || maisAntigo(a) - maisAntigo(b));
+  out.andando.sort((a, b) => ms(b.sessao.ultimoTs) - ms(a.sessao.ultimoTs));
+  out.parado.sort((a, b) => Number(a.sessao.discreta) - Number(b.sessao.discreta) || ms(b.sessao.ultimoTs) - ms(a.sessao.ultimoTs));
+  return out;
+}
+
+/* ---------- Mapa ---------- */
+
+export interface NoFrente {
+  id: string;
+  nome: string;
+  estado: Coluna;
+  pedidos: number;
+  sessoes: { sessao: string; coluna: Coluna }[];
+  apagada: boolean;
+}
+
+/** Um nó por frente do mapa (na ordem do mapa, para o layout não mudar). "Sem frente" só entra se tiver
+    sessão hoje. Estado do nó: algum pedido = esperando; alguma andando = andando; senão parado.
+    Apagada = nenhuma sessão viva ou com atividade hoje. */
+export function frentesDoMapa(
+  frentes: Pick<FrenteMestra, 'id' | 'nome'>[],
+  painel: { esperando: PedidoMestra[]; sessoes: CartaoSessao[] },
+): NoFrente[] {
+  const cols = colunasDoQuadro(painel);
+  const colDe = new Map<string, Coluna>();
+  for (const c of COLUNAS) for (const b of cols[c]) colDe.set(b.sessao.sessao, c);
+  const ids = frentes.map((f) => f.id);
+  const extras = [...new Set(painel.sessoes.map((s) => s.frente))].filter((id) => !ids.includes(id));
+  const todas = [...frentes, ...extras.map((id) => ({ id, nome: painel.sessoes.find((s) => s.frente === id)?.frenteNome || id }))];
+  const nos: NoFrente[] = [];
+  for (const f of todas) {
+    const sessoes = painel.sessoes.filter((s) => s.frente === f.id).map((s) => ({ sessao: s.sessao, coluna: colDe.get(s.sessao) || 'parado' }));
+    if (f.id === 'sem-frente' && !sessoes.length) continue;
+    const pedidos = painel.esperando.filter((p) => p.frente === f.id).length;
+    const estado: Coluna = pedidos || sessoes.some((s) => s.coluna === 'esperando') ? 'esperando' : sessoes.some((s) => s.coluna === 'andando') ? 'andando' : 'parado';
+    nos.push({ id: f.id, nome: f.nome, estado, pedidos, sessoes, apagada: sessoes.length === 0 && pedidos === 0 });
+  }
+  return nos;
+}
+
+export interface Ponto {
+  x: number;
+  y: number;
+}
+
+/** Posições fixas: o centro e `n` nós num círculo, começando no topo, sentido horário. Só depende de
+    `n` e do tamanho: a cada atualização os nós ficam onde estavam. Em tela estreita o círculo vira uma
+    elipse mais alta que larga, para os rótulos caberem. */
+export function layoutMapa(n: number, largura: number, altura: number, margem = { x: 70, y: 56 }): { centro: Ponto; nos: Ponto[]; raio: { x: number; y: number } } {
+  const centro = { x: largura / 2, y: altura / 2 };
+  const raio = { x: Math.max(40, largura / 2 - margem.x), y: Math.max(40, altura / 2 - margem.y) };
+  const nos: Ponto[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = -Math.PI / 2 + (2 * Math.PI * i) / Math.max(1, n);
+    nos.push({ x: round(centro.x + raio.x * Math.cos(a)), y: round(centro.y + raio.y * Math.sin(a)) });
+  }
+  return { centro, nos, raio };
+}
+
+/** Pontos das sessões em volta do nó (até 8; o resto vira "+N" no rótulo). */
+export function orbita(k: number, raio: number, max = 8): Ponto[] {
+  const n = Math.min(k, max);
+  const out: Ponto[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = -Math.PI / 2 + Math.PI / 4 + (2 * Math.PI * i) / Math.max(n, 6);
+    out.push({ x: round(raio * Math.cos(a)), y: round(raio * Math.sin(a)) });
+  }
+  return out;
+}
+
+const round = (v: number) => Math.round(v * 10) / 10;
+
+/* ---------- Linha do dia ---------- */
+
+export interface FaixaSessao {
+  sessao: string;
+  nome: string;
+  frente: string;
+  frenteNome: string;
+  blocos: { de: number; ate: number }[];
+  esperas: number[];
+  /** paradas sem começo conhecido (um "parou" solto): a sessão mexeu ali, mas não dá para saber desde quando */
+  toques: number[];
+}
+export interface LinhaDoDia {
+  de: number;
+  ate: number;
+  agora: number;
+  faixas: FaixaSessao[];
+}
+
+/** Entre dois "parou" com menos disto, a sessão estava trabalhando (o Pedro respondeu e ela seguiu). */
+export const EMENDA_MS = 20 * 60_000;
+
+const PARA = (e: EventoMestra) =>
+  e.tipo === 'parou' || e.tipo === 'fim' || e.tipo === 'espera-ok' || e.tipo === 'fez' || e.tipo === 'travou' ||
+  (e.origem === 'relato' && (((e as any).estado === 'parada') || ((e as any).estado === 'esperando')));
+const ESPERA = (e: EventoMestra) => e.tipo === 'espera-ok' || ((e as any).precisa?.length ?? 0) > 0;
+
+/** Faixa do dia: das 8h às 20h, alargada até o primeiro e o último evento e até agora. Uma linha por
+    sessão do painel (na ordem do painel); blocos = de quando começou a trabalhar até parar; losango =
+    quando passou a esperar o Pedro. Sessão que está andando agora tem o último bloco aberto até agora. */
+export function linhaDoDia(eventos: EventoMestra[], sessoes: CartaoSessao[], agora = Date.now()): LinhaDoDia {
+  const d = new Date(agora);
+  const inicioDia = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const fimDia = inicioDia + 24 * 3600_000;
+  let de = inicioDia + 8 * 3600_000;
+  let ate = inicioDia + 20 * 3600_000;
+  const hoje = eventos
+    .map((e) => ({ e, t: Date.parse(e.ts) }))
+    .filter(({ t }) => t >= inicioDia && t < fimDia)
+    .sort((a, b) => a.t - b.t);
+
+  const faixas: FaixaSessao[] = [];
+  for (const s of sessoes) {
+    const meus = hoje.filter(({ e }) => (e.sessao || 'relato-' + (e.frente || 'sem-frente')) === s.sessao);
+    const blocos: { de: number; ate: number }[] = [];
+    const esperas: number[] = [];
+    const toques: number[] = [];
+    let aberto: number | null = null;
+    let ultimaParada: number | null = null;
+    for (const { e, t } of meus) {
+      if (e.tipo === ('resolvido' as any)) continue;
+      if (ESPERA(e)) esperas.push(t);
+      if (PARA(e)) {
+        // a emenda só vale de um "parou" do hook a outro (o relato sai de dentro do trabalho)
+        const hook = e.origem !== 'relato';
+        const comeco = aberto ?? (hook && ultimaParada !== null && t - ultimaParada <= EMENDA_MS ? ultimaParada : null);
+        if (comeco !== null) blocos.push({ de: comeco, ate: t });
+        else if (!ESPERA(e)) toques.push(t);
+        aberto = null;
+        if (hook) ultimaParada = e.tipo === 'fim' ? null : t;
+      } else if (aberto === null) aberto = t;
+    }
+    const andando = s.estado === 'trabalhando';
+    if (aberto !== null) blocos.push({ de: aberto, ate: andando ? Math.max(aberto, agora) : aberto });
+    else if (andando && ultimaParada !== null) blocos.push({ de: ultimaParada, ate: agora });
+    // emenda blocos encostados
+    const juntos: { de: number; ate: number }[] = [];
+    for (const b of blocos) {
+      const u = juntos[juntos.length - 1];
+      if (u && b.de <= u.ate) u.ate = Math.max(u.ate, b.ate);
+      else juntos.push({ ...b });
+    }
+    faixas.push({ sessao: s.sessao, nome: s.nome, frente: s.frente, frenteNome: s.frenteNome, blocos: juntos, esperas, toques });
+  }
+  const tempos = faixas.flatMap((f) => [...f.blocos.flatMap((b) => [b.de, b.ate]), ...f.esperas, ...f.toques]);
+  if (agora >= inicioDia && agora < fimDia) tempos.push(agora);
+  if (tempos.length) {
+    de = Math.min(de, Math.floor(Math.min(...tempos) / 3600_000) * 3600_000);
+    ate = Math.max(ate, Math.ceil(Math.max(...tempos) / 3600_000) * 3600_000);
+  }
+  return { de, ate: Math.min(Math.max(ate, de + 3600_000), fimDia), agora, faixas };
+}

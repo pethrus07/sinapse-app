@@ -137,6 +137,15 @@ VAULT_PATH=/caminho npm run dev   # README.md:39 — vault em outro lugar
   registro em `~/.sinapse/mestra/avisos.json`; `--sem-aviso`/`SINAPSE_MESTRA_SEM_AVISO=1` desliga). Eventos
   antigos (hook e `--tipo/--texto`) seguem valendo. `GET /api/mestra` traz `painel`; `POST
   /api/mestra/resolver { id }` é o "Já resolvi". `estado.mjs` imprime o painel (`--frentes` = retrato antigo).
+  **Três vistas** (16/12/2026, o Pedro não gostou dos cartões: "uma forma visual mesmo"): alternância no topo,
+  pelo hash: Quadro (`#/frentes/sessoes`, padrão; kanban Esperando você · Andando · Parado, bloco na cor da
+  frente com número de pedidos ou ícone de estado), Mapa (`…/sessoes/mapa`; o Pedro no centro, frentes em
+  volta em posição FIXA pela ordem do mapa, sem simulação de força, cor = estado, pontos = sessões, sem sessão
+  hoje = apagada) e Linha do dia (`…/sessoes/linha`; blocos de trabalho, losango = passou a esperar, ponto =
+  "parou" solto, marca do agora). Clique abre a gaveta lateral (pedidos com "Abrir sessão"/"Já resolvi" e o
+  "agora"). Lógica pura em `src/lib/mestraVistas.ts` (teste `mestraVistas.test.ts`); cores de estado e
+  paleta das frentes com contraste medido ali. e2e: sessão falsa E (busy) para a coluna Andando; prints
+  `e2e/shots/19…25-mestra-*.png`.
 - `e2e/tests/frentes.spec.ts` escreve numa **cópia temporária** do vault: sobe um Vite próprio na
   porta 5174 com `VAULT_PATH` (a cópia), `INDEX_OUT` (índice fora de `src/data`) e `PROJETOS_PATH`
   (as pastas reais, só leitura do git), e no fim confere que o `git status` do vault real não mudou.

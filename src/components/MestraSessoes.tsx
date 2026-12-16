@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { scaleTime } from 'd3';
 import {
-  ROTULO_ESTADO,
   abrirSessao,
   resolverPedido,
   type CartaoSessao,
@@ -14,20 +14,45 @@ import {
   type Mestra,
   type SessaoMestra,
 } from '../lib/mestra';
+import {
+  COLUNAS,
+  COR_ESTADO,
+  ROTULO_COLUNA,
+  VISTAS,
+  colunaDoEstado,
+  colunasDoQuadro,
+  corDaFrente,
+  frentesDoMapa,
+  hashDaVista,
+  layoutMapa,
+  linhaDoDia,
+  orbita,
+  rotuloCurto,
+  vistaDoHash,
+  type BlocoQuadro,
+  type Coluna,
+  type Vista,
+} from '../lib/mestraVistas';
 
-// Aba "Sessões" de #/frentes: todas as sessões do Claude de uma olhada (scripts/mestra/painel.mjs).
-// Regra de UI do Pedro: essencial à vista, o resto em "Mais"; um sinal por informação; nada de texto
-// longo à vista (linhas de até 120 caracteres; o texto inteiro só no "Mais" do cartão).
-// Topo: o que espera o Pedro. Depois um cartão por sessão viva ou com atividade hoje; parada há mais
-// de 30 min sem pedido fica discreta, no fim. As frentes inteiras (o retrato antigo) ficam no "Mais".
+// Aba "Sessões" de #/frentes: todas as sessões do Claude de uma olhada, em três vistas no mesmo lugar
+// (pedido do Pedro em 16/12/2026: "uma forma visual mesmo", Kanban e Mapa primeiro):
+//   Quadro (padrão, #/frentes/sessoes)        3 colunas: Esperando você · Andando · Parado
+//   Mapa (#/frentes/sessoes/mapa)             o Pedro no centro, as frentes em volta (posição fixa)
+//   Linha do dia (#/frentes/sessoes/linha)    quando cada sessão trabalhou e quando passou a esperar
+// Clique num bloco ou nó abre a gaveta lateral: os pedidos ("Abrir sessão", "Já resolvi") e o "agora".
+// Regra de UI do Pedro: essencial à vista, o resto na gaveta; um sinal por informação; sem texto longo.
 
 const ATUALIZA_MS = 15_000;
+
+type Gaveta = { tipo: 'sessao'; id: string } | { tipo: 'frente'; id: string } | null;
 
 export function MestraSessoes() {
   const [dados, setDados] = useState<Mestra | null>(null);
   const [erro, setErro] = useState('');
   const [aviso, setAviso] = useState('');
   const [ocupado, setOcupado] = useState(false);
+  const [vista, setVista] = useState<Vista>(() => vistaDoHash(window.location.hash));
+  const [gaveta, setGaveta] = useState<Gaveta>(null);
 
   const carregar = useCallback(async () => {
     try {
@@ -44,10 +69,13 @@ export function MestraSessoes() {
       if (!document.hidden) carregar();
     }, ATUALIZA_MS);
     const foco = () => carregar();
+    const hash = () => setVista(vistaDoHash(window.location.hash));
     window.addEventListener('focus', foco);
+    window.addEventListener('hashchange', hash);
     return () => {
       clearInterval(t);
       window.removeEventListener('focus', foco);
+      window.removeEventListener('hashchange', hash);
     };
   }, [carregar]);
 
@@ -85,22 +113,18 @@ export function MestraSessoes() {
     return <p className="fr-leitura">{erro || 'Lendo as sessões…'}</p>;
   }
 
-  const { esperando, sessoes } = dados.painel;
-  const aVista = sessoes.filter((s) => !s.discreta);
-  const discretas = sessoes.filter((s) => s.discreta);
-  const conta = (e: string) => sessoes.filter((s) => s.estado === e).length;
+  const { esperando } = dados.painel;
+  const cor = (frente: string) => corDaFrente(frente, dados.frentes);
+  const quadro = colunasDoQuadro(dados.painel);
 
   const titulo =
     esperando.length === 0 ? 'Nada espera você' : esperando.length === 1 ? '1 coisa espera você' : `${esperando.length} coisas esperam você`;
-  const resumo = [
-    conta('esperando') ? `${conta('esperando')} ${conta('esperando') === 1 ? 'sessão esperando' : 'sessões esperando'}` : '',
-    conta('trabalhando') ? `${conta('trabalhando')} trabalhando` : '',
-    conta('parada') ? `${conta('parada')} ${conta('parada') === 1 ? 'parada' : 'paradas'}` : '',
-  ].filter(Boolean);
+  const resumo = COLUNAS.filter((c) => c !== 'esperando' && quadro[c].length).map((c) => `${quadro[c].length} ${c === 'andando' ? 'andando' : quadro[c].length === 1 ? 'parada' : 'paradas'}`);
+  if (quadro.esperando.length) resumo.unshift(`${quadro.esperando.length} ${quadro.esperando.length === 1 ? 'sessão esperando' : 'sessões esperando'}`);
 
   return (
-    <div className="ms" data-testid="mestra">
-      <header className="fr-head">
+    <div className="ms mv" data-testid="mestra">
+      <header className="fr-head mv-head">
         <h1 className="rm-title">{titulo}</h1>
         <p className="fr-leitura">{resumo.length ? resumo.join(' · ') : 'Nenhuma sessão hoje'}</p>
         {erro && <p className="fr-erro">{erro}</p>}
@@ -111,64 +135,30 @@ export function MestraSessoes() {
         )}
       </header>
 
-      {esperando.length > 0 && (
-        <section className="ms-espera" aria-label="Esperando você">
-          <h2 className="fr-titulo">Esperando você</h2>
-          <ul>
-            {esperando.map((p) => (
-              <li key={p.id} className="ms-pedido" data-testid="espera-ok">
-                <span className="ms-pedido-frente">{p.frenteNome}</span>
-                <span className="ms-pedido-texto" title={p.inteiro || undefined}>
-                  {p.texto}
-                </span>
-                <span className="ms-pedido-acoes">
-                  <span className="fr-linha-meta">{fmtQuando(p.ts)}</span>
-                  {p.frente !== 'sem-frente' && (
-                    <button className="ms-botao" disabled={ocupado} onClick={() => abrirPor(p.frente, p.frenteNome, p.sessao, p.conta)}>
-                      Abrir sessão
-                    </button>
-                  )}
-                  {(p.origem === 'relato' || p.origem === 'relato-antigo') && (
-                    <button className="fr-acao" disabled={ocupado} onClick={() => resolver(p)}>
-                      Já resolvi
-                    </button>
-                  )}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <div className="mv-barra">
+        <nav className="mv-vistas" role="tablist" aria-label="Vista">
+          {VISTAS.map((v) => (
+            <button
+              key={v.id}
+              role="tab"
+              aria-selected={vista === v.id}
+              className={'mv-vista' + (vista === v.id ? ' ativa' : '')}
+              onClick={() => {
+                window.location.hash = hashDaVista(v.id);
+              }}
+            >
+              {v.rotulo}
+            </button>
+          ))}
+        </nav>
+        {vista !== 'quadro' && <Legenda linha={vista === 'linha'} />}
+      </div>
 
-      {aVista.length > 0 && (
-        <section className="ms-cartoes" aria-label="Sessões">
-          <div className="fr-grid">
-            {aVista.map((s) => (
-              <Cartao key={s.sessao} s={s} ocupado={ocupado} onAbrir={() => abrirPor(s.frente, s.frenteNome, s.sessao, s.conta)} />
-            ))}
-          </div>
-        </section>
-      )}
+      {vista === 'quadro' && <Quadro colunas={quadro} cor={cor} onAbrir={(s) => setGaveta({ tipo: 'sessao', id: s })} />}
+      {vista === 'mapa' && <Mapa dados={dados} onAbrir={(f) => setGaveta({ tipo: 'frente', id: f })} />}
+      {vista === 'linha' && <Linha dados={dados} cor={cor} onAbrir={(s) => setGaveta({ tipo: 'sessao', id: s })} />}
 
-      {discretas.length > 0 && (
-        <section className="fr-lista ms-discretas" aria-label="Paradas há mais de meia hora">
-          <h2 className="fr-titulo">
-            Paradas há mais de 30 min <span className="fr-conta">{discretas.length}</span>
-          </h2>
-          <ul>
-            {discretas.map((s) => (
-              <li key={s.sessao} className="ms-discreta" data-testid="mestra-discreta">
-                <span className="ms-discreta-nome">{s.nome}</span>
-                <span className="fr-linha-meta">
-                  {s.frenteNome} · {fmtQuando(s.ultimoTs)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      <details className="fr-mais">
+      <details className="fr-mais mv-mais">
         <summary>Mais · todas as frentes ({dados.frentes.length})</summary>
         <section className="fr-lista" aria-label="Frentes">
           <ul>
@@ -178,66 +168,484 @@ export function MestraSessoes() {
           </ul>
         </section>
       </details>
+
+      {gaveta && (
+        <GavetaLateral
+          gaveta={gaveta}
+          dados={dados}
+          cor={cor}
+          ocupado={ocupado}
+          onFechar={() => setGaveta(null)}
+          onAbrir={abrirPor}
+          onResolver={resolver}
+        />
+      )}
     </div>
   );
 }
 
 const ehId = (s: string) => /^[0-9a-f]{8}/i.test(s);
 
-function Cartao({ s, ocupado, onAbrir }: { s: CartaoSessao; ocupado: boolean; onAbrir: () => void }) {
+function Legenda({ linha }: { linha?: boolean }) {
   return (
-    <article className={`ms-card ms-${s.estado}`} data-testid="mestra-sessao">
-      <p className="ms-estado">
-        <span className="ms-ponto" aria-hidden="true" />
-        {ROTULO_ESTADO[s.estado]}
-        <span className="ms-quando"> · {fmtQuando(s.ultimoTs)}</span>
-      </p>
-      <h3 className="ms-card-nome" title={s.titulo || undefined}>
-        {s.nome}
-      </h3>
-      <p className="fr-meta ms-card-frente">{s.frenteNome}</p>
-      {s.agora ? <p className="ms-agora">{s.agora}</p> : <p className="ms-agora ms-vazio">sem relato ainda</p>}
-      <div className="ms-rodape">
-        {s.feitoHoje.length > 0 ? (
-          <details className="ms-det">
-            <summary>feito hoje: {s.feitoHoje.length}</summary>
-            <ul>
-              {s.feitoHoje.map((f, i) => (
-                <li key={i}>{f.texto}</li>
-              ))}
-            </ul>
-          </details>
-        ) : (
-          <span className="ms-det-vazio">feito hoje: 0</span>
-        )}
-        <details className="ms-det">
-          <summary>Mais</summary>
-          <div className="ms-mais">
-            {s.titulo && s.titulo !== s.nome && <p className="ms-mais-titulo">{s.titulo}</p>}
-            {(s.agoraInteiro || s.agora) && <p>{s.agoraInteiro || s.agora}</p>}
-            {s.feitoHoje.some((f) => f.inteiro) && (
-              <ul>
-                {s.feitoHoje.map((f, i) => (
-                  <li key={i}>{f.inteiro || f.texto}</li>
-                ))}
-              </ul>
-            )}
-            <p className="fr-meta">
-              {[s.viva ? 'aberta' : 'fechada no VS Code', s.conta === 'conta2' ? 'conta 2' : s.conta ? 'conta principal' : '', ehId(s.sessao) ? s.sessao.slice(0, 8) : '']
-                .filter(Boolean)
-                .join(' · ')}
-            </p>
-            {s.frente !== 'sem-frente' && (
-              <button className="ms-botao" disabled={ocupado} onClick={onAbrir}>
-                Abrir sessão
-              </button>
-            )}
-          </div>
-        </details>
-      </div>
-    </article>
+    <ul className="mv-legenda" aria-label="Legenda">
+      {linha ? (
+        <>
+          <li>
+            <span className="mv-leg-bloco" aria-hidden="true" /> trabalhando
+          </li>
+          <li>
+            <span className="mv-leg-ponto mv-leg-toque" aria-hidden="true" /> parou
+          </li>
+          <li>
+            <span className="mv-leg-losango" aria-hidden="true" /> passou a esperar você
+          </li>
+        </>
+      ) : (
+        COLUNAS.map((c) => (
+          <li key={c}>
+            <span className="mv-leg-ponto" style={{ background: COR_ESTADO[c] }} aria-hidden="true" />
+            {c === 'esperando' ? 'espera você' : ROTULO_COLUNA[c].toLowerCase()}
+          </li>
+        ))
+      )}
+    </ul>
   );
 }
+
+/** Ícone de estado: andando = triângulo, parada = pausa, fechada = quadrado. Esperando é o número. */
+function IconeEstado({ estado }: { estado: CartaoSessao['estado'] }) {
+  const c = COR_ESTADO[colunaDoEstado(estado)];
+  const rotulo = estado === 'trabalhando' ? 'andando' : estado === 'fechada' ? 'fechada' : estado === 'esperando' ? 'esperando você' : 'parada';
+  return (
+    <svg className="mv-icone" width="14" height="14" viewBox="0 0 14 14" role="img" aria-label={rotulo}>
+      {estado === 'trabalhando' && <path d="M3 1.5 L12.5 7 L3 12.5 Z" fill={c} />}
+      {estado === 'parada' && (
+        <>
+          <rect x="2.5" y="2" width="3" height="10" rx="1" fill={c} />
+          <rect x="8.5" y="2" width="3" height="10" rx="1" fill={c} />
+        </>
+      )}
+      {estado === 'fechada' && <rect x="2.5" y="2.5" width="9" height="9" rx="1.5" fill={c} />}
+      {estado === 'esperando' && <circle cx="7" cy="7" r="5" fill={c} />}
+    </svg>
+  );
+}
+
+/* ---------- Quadro ---------- */
+
+function Quadro({ colunas, cor, onAbrir }: { colunas: Record<Coluna, BlocoQuadro[]>; cor: (f: string) => string; onAbrir: (sessao: string) => void }) {
+  return (
+    <div className="mv-quadro" data-testid="mv-quadro">
+      {COLUNAS.map((c) => (
+        <section key={c} className={`mv-coluna mv-col-${c}`} aria-label={ROTULO_COLUNA[c]} data-testid={`mv-coluna-${c}`}>
+          <h2 className="mv-col-titulo">
+            <span className="mv-leg-ponto" style={{ background: COR_ESTADO[c] }} aria-hidden="true" />
+            {ROTULO_COLUNA[c]}
+            <span className="mv-col-conta">{colunas[c].length}</span>
+          </h2>
+          {colunas[c].length === 0 ? (
+            <p className="mv-vazio">{c === 'esperando' ? 'Nada espera você' : 'Nenhuma'}</p>
+          ) : (
+            <ul className="mv-blocos">
+              {colunas[c].map((b) => (
+                <li key={b.sessao.sessao}>
+                  <Bloco b={b} coluna={c} cor={cor(b.sessao.frente)} onAbrir={() => onAbrir(b.sessao.sessao)} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function Bloco({ b, coluna, cor, onAbrir }: { b: BlocoQuadro; coluna: Coluna; cor: string; onAbrir: () => void }) {
+  const s = b.sessao;
+  const n = b.pedidos.length;
+  return (
+    <button
+      className={'mv-bloco' + (s.discreta ? ' discreta' : '')}
+      style={{ ['--mv-frente' as string]: cor }}
+      onClick={onAbrir}
+      data-testid="mv-bloco"
+      aria-label={`${s.nome}, ${s.frenteNome}${n ? `, ${n} ${n === 1 ? 'pedido' : 'pedidos'}` : ''}`}
+      title={s.titulo || s.nome}
+    >
+      <span className="mv-bloco-frente">{rotuloCurto(s.frenteNome, 22)}</span>
+      <span className="mv-bloco-nome">{s.nome}</span>
+      <span className="mv-bloco-estado">
+        {coluna === 'esperando' ? (
+          <span className="mv-numero" aria-hidden="true">
+            {n}
+          </span>
+        ) : (
+          <IconeEstado estado={s.estado} />
+        )}
+      </span>
+    </button>
+  );
+}
+
+/* ---------- Mapa ---------- */
+
+function useLargura(ref: React.RefObject<HTMLElement>) {
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const medir = () => setW(Math.round(el.clientWidth));
+    medir();
+    const ro = new ResizeObserver(medir);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [ref]);
+  return w;
+}
+
+function Mapa({ dados, onAbrir }: { dados: Mestra; onAbrir: (frente: string) => void }) {
+  const caixa = useRef<HTMLDivElement>(null);
+  const W = useLargura(caixa);
+  const nos = useMemo(() => frentesDoMapa(dados.frentes, dados.painel), [dados]);
+  const estreito = W > 0 && W < 560;
+  const H = estreito ? Math.max(440, Math.round(W * 1.2)) : Math.min(600, Math.max(440, Math.round(W * 0.6)));
+  const R = estreito ? 19 : 24;
+  const pos = layoutMapa(nos.length, W || 800, H, estreito ? { x: 54, y: 62 } : { x: 96, y: 70 });
+  const total = dados.painel.esperando.length;
+
+  return (
+    <div className="mv-mapa" ref={caixa} data-testid="mv-mapa">
+      {W > 0 && (
+        <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Mapa das frentes">
+          {nos.map((n, i) => (
+            <line
+              key={'l' + n.id}
+              x1={pos.centro.x}
+              y1={pos.centro.y}
+              x2={pos.nos[i].x}
+              y2={pos.nos[i].y}
+              stroke={n.estado === 'esperando' ? COR_ESTADO.esperando : 'var(--line)'}
+              strokeOpacity={n.estado === 'esperando' ? 0.55 : 1}
+              strokeWidth={n.estado === 'esperando' ? 2 : 1.25}
+            />
+          ))}
+          <g className="mv-centro" data-testid="mv-centro">
+            <circle cx={pos.centro.x} cy={pos.centro.y} r={estreito ? 36 : 44} fill={total ? COR_ESTADO.esperando : 'var(--panel2)'} />
+            <text x={pos.centro.x} y={pos.centro.y + 2} textAnchor="middle" className="mv-centro-num" fill={total ? '#0C0E14' : 'var(--ink)'}>
+              {total}
+            </text>
+            <text x={pos.centro.x} y={pos.centro.y + (estreito ? 18 : 22)} textAnchor="middle" className="mv-centro-rot" fill={total ? '#0C0E14' : 'var(--soft)'}>
+              você
+            </text>
+          </g>
+          {nos.map((n, i) => {
+            const p = pos.nos[i];
+            const corNo = n.apagada ? 'var(--panel2)' : COR_ESTADO[n.estado];
+            const pontos = orbita(n.sessoes.length, R + 9);
+            const rotulo = rotuloCurto(n.nome, estreito ? 12 : 18);
+            const abre = () => onAbrir(n.id);
+            return (
+              <g
+                key={n.id}
+                className={'mv-no' + (n.apagada ? ' apagada' : '')}
+                role="button"
+                tabIndex={0}
+                data-testid="mv-no"
+                data-estado={n.apagada ? 'apagada' : n.estado}
+                aria-label={`${n.nome}: ${n.apagada ? 'sem sessão hoje' : n.estado === 'esperando' ? 'espera você' : n.estado}${n.pedidos ? `, ${n.pedidos} ${n.pedidos === 1 ? 'pedido' : 'pedidos'}` : ''}`}
+                onClick={abre}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    abre();
+                  }
+                }}
+              >
+                <circle cx={p.x} cy={p.y} r={R + 16} fill="transparent" />
+                <circle cx={p.x} cy={p.y} r={R} fill={corNo} stroke={n.apagada ? 'var(--line)' : 'none'} strokeWidth={1.5} className="mv-no-circ" />
+                {n.pedidos > 0 && (
+                  <text x={p.x} y={p.y + 5} textAnchor="middle" className="mv-no-num" fill="#0C0E14">
+                    {n.pedidos}
+                  </text>
+                )}
+                {pontos.map((o, k) => (
+                  <circle key={k} cx={p.x + o.x} cy={p.y + o.y} r={4} fill={COR_ESTADO[n.sessoes[k].coluna]} stroke="var(--bg)" strokeWidth={1.5} />
+                ))}
+                <text x={p.x} y={p.y < pos.centro.y ? p.y - R - (estreito ? 18 : 20) : p.y + R + (estreito ? 24 : 27)} textAnchor="middle" className="mv-no-rot">
+                  {rotulo}
+                  {n.sessoes.length > 8 ? ` +${n.sessoes.length - 8}` : ''}
+                </text>
+              </g>
+            );
+          })}
+        </svg>
+      )}
+    </div>
+  );
+}
+
+/* ---------- Linha do dia ---------- */
+
+const hh = (t: number) => {
+  const d = new Date(t);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+};
+
+function Linha({ dados, cor, onAbrir }: { dados: Mestra; cor: (f: string) => string; onAbrir: (sessao: string) => void }) {
+  const caixa = useRef<HTMLDivElement>(null);
+  const W = useLargura(caixa);
+  const l = useMemo(() => linhaDoDia(dados.eventos, dados.painel.sessoes), [dados]);
+  const estreito = W > 0 && W < 560;
+  const rotW = estreito ? 0 : 200;
+  const linhaH = estreito ? 52 : 40;
+  const topo = 30;
+  const x = scaleTime()
+    .domain([new Date(l.de), new Date(l.ate)])
+    .range([rotW + 8, Math.max(rotW + 60, (W || 800) - 14)]);
+  const horas = (l.ate - l.de) / 3600_000;
+  const passo = estreito ? (horas > 8 ? 4 : 2) : horas > 14 ? 2 : 1;
+  const marcas: number[] = [];
+  for (let t = l.de; t <= l.ate; t += passo * 3600_000) marcas.push(t);
+  const H = topo + l.faixas.length * linhaH + 10;
+  const agoraDentro = l.agora >= l.de && l.agora <= l.ate;
+
+  return (
+    <div className="mv-linha" ref={caixa} data-testid="mv-linha">
+      {l.faixas.length === 0 ? (
+        <p className="mv-vazio">Nenhuma sessão hoje</p>
+      ) : (
+        W > 0 && (
+          <svg width={W} height={H} viewBox={`0 0 ${W} ${H}`} role="group" aria-label="Linha do dia">
+            {marcas.map((t) => (
+              <g key={t}>
+                <line x1={x(new Date(t))} x2={x(new Date(t))} y1={topo - 6} y2={H - 6} stroke="var(--line-soft)" />
+                <text x={x(new Date(t))} y={topo - 12} textAnchor="middle" className="mv-hora">
+                  {new Date(t).getHours()}h
+                </text>
+              </g>
+            ))}
+            {l.faixas.map((f, i) => {
+              const y0 = topo + i * linhaH;
+              const yb = estreito ? y0 + 30 : y0 + linhaH / 2;
+              const c = cor(f.frente);
+              return (
+                <g
+                  key={f.sessao}
+                  className="mv-faixa"
+                  data-testid="mv-faixa"
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${f.nome}, ${f.frenteNome}`}
+                  onClick={() => onAbrir(f.sessao)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onAbrir(f.sessao);
+                    }
+                  }}
+                >
+                  <rect x={0} y={y0 + 2} width={W} height={linhaH - 4} rx={8} className="mv-faixa-fundo" />
+                  <line x1={x(new Date(l.de))} x2={x(new Date(l.ate))} y1={yb} y2={yb} stroke="var(--line)" strokeWidth={2} strokeLinecap="round" />
+                  <circle cx={estreito ? 10 : 12} cy={estreito ? y0 + 13 : yb} r={4} fill={c} />
+                  <text x={estreito ? 20 : 22} y={(estreito ? y0 + 13 : yb) + 4.5} className="mv-faixa-rot">
+                    <title>{`${f.nome} · ${f.frenteNome}`}</title>
+                    {rotuloCurto(f.nome, estreito ? 44 : 24)}
+                  </text>
+                  {f.blocos.map((b, k) => {
+                    const a = x(new Date(b.de));
+                    const w = Math.max(5, x(new Date(b.ate)) - a);
+                    return (
+                      <rect key={k} x={a} y={yb - 7} width={w} height={14} rx={4} fill={c}>
+                        <title>{`${hh(b.de)} às ${hh(b.ate)}`}</title>
+                      </rect>
+                    );
+                  })}
+                  {f.toques.map((t, k) => (
+                    <circle key={'t' + k} cx={x(new Date(t))} cy={yb} r={4.5} fill={c} stroke="var(--bg)" strokeWidth={1.5} data-testid="mv-toque">
+                      <title>{`parou às ${hh(t)}`}</title>
+                    </circle>
+                  ))}
+                  {f.esperas.map((t, k) => (
+                    <rect
+                      key={'e' + k}
+                      x={x(new Date(t)) - 5.5}
+                      y={yb - 5.5}
+                      width={11}
+                      height={11}
+                      transform={`rotate(45 ${x(new Date(t))} ${yb})`}
+                      fill={COR_ESTADO.esperando}
+                      stroke="var(--bg)"
+                      strokeWidth={1.5}
+                      data-testid="mv-losango"
+                    >
+                      <title>{`passou a esperar você às ${hh(t)}`}</title>
+                    </rect>
+                  ))}
+                </g>
+              );
+            })}
+            {agoraDentro && (
+              <g className="mv-agora" data-testid="mv-agora" pointerEvents="none">
+                {estreito ? (
+                  // no celular o rótulo fica em cima da barra: a marca do agora só cruza as barras
+                  l.faixas.map((_, i) => {
+                    const yb = topo + i * linhaH + 30;
+                    return <line key={i} x1={x(new Date(l.agora))} x2={x(new Date(l.agora))} y1={yb - 11} y2={yb + 11} stroke="var(--ink)" strokeWidth={1.5} strokeDasharray="3 3" />;
+                  })
+                ) : (
+                  <line x1={x(new Date(l.agora))} x2={x(new Date(l.agora))} y1={topo - 4} y2={H - 4} stroke="var(--ink)" strokeWidth={1.5} strokeDasharray="3 3" />
+                )}
+                <circle cx={x(new Date(l.agora))} cy={topo - 4} r={3.5} fill="var(--ink)" />
+              </g>
+            )}
+          </svg>
+        )
+      )}
+    </div>
+  );
+}
+
+/* ---------- Gaveta lateral ---------- */
+
+function GavetaLateral({
+  gaveta,
+  dados,
+  cor,
+  ocupado,
+  onFechar,
+  onAbrir,
+  onResolver,
+}: {
+  gaveta: NonNullable<Gaveta>;
+  dados: Mestra;
+  cor: (f: string) => string;
+  ocupado: boolean;
+  onFechar: () => void;
+  onAbrir: (frente: string, frenteNome: string, sessao?: string, conta?: string) => void;
+  onResolver: (p: PedidoMestra) => void;
+}) {
+  const fechar = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    fechar.current?.focus();
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && onFechar();
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [onFechar]);
+
+  const { esperando, sessoes } = dados.painel;
+  let frenteId: string;
+  let frenteNome: string;
+  let titulo: string;
+  let lista: CartaoSessao[];
+  let pedidos: PedidoMestra[];
+  if (gaveta.tipo === 'sessao') {
+    const s = sessoes.find((x) => x.sessao === gaveta.id);
+    frenteId = s?.frente || 'sem-frente';
+    frenteNome = s?.frenteNome || '';
+    titulo = s?.nome || 'Sessão';
+    lista = s ? [s] : [];
+    pedidos = esperando.filter((p) => p.sessao === gaveta.id);
+  } else {
+    const f = dados.frentes.find((x) => x.id === gaveta.id);
+    frenteId = gaveta.id;
+    frenteNome = f?.nome || sessoes.find((s) => s.frente === gaveta.id)?.frenteNome || gaveta.id;
+    titulo = rotuloCurto(frenteNome, 40);
+    lista = sessoes.filter((s) => s.frente === gaveta.id);
+    pedidos = esperando.filter((p) => p.frente === gaveta.id);
+  }
+  const podeAbrir = frenteId !== 'sem-frente';
+
+  return (
+    <div className="mv-gaveta-fundo" onClick={onFechar}>
+      <aside
+        className="mv-gaveta"
+        role="dialog"
+        aria-modal="true"
+        aria-label={titulo}
+        data-testid="mestra-gaveta"
+        style={{ ['--mv-frente' as string]: cor(frenteId) }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header className="mv-gav-topo">
+          <div className="mv-gav-nomes">
+            {gaveta.tipo === 'sessao' && <p className="mv-gav-frente">{rotuloCurto(frenteNome, 40)}</p>}
+            <h2 className="mv-gav-titulo" title={frenteNome}>
+              {titulo}
+            </h2>
+          </div>
+          <button ref={fechar} className="mv-fechar" onClick={onFechar} aria-label="Fechar">
+            ×
+          </button>
+        </header>
+
+        {pedidos.length > 0 && (
+          <section className="mv-gav-sec" aria-label="Esperando você">
+            <h3 className="mv-gav-sub">Esperando você</h3>
+            <ul className="mv-pedidos">
+              {pedidos.map((p) => (
+                <li key={p.id} className="mv-pedido" data-testid="espera-ok">
+                  <p className="mv-pedido-texto" title={p.inteiro || undefined}>
+                    {p.texto}
+                  </p>
+                  <div className="mv-pedido-acoes">
+                    <span className="fr-linha-meta">{fmtQuando(p.ts)}</span>
+                    {p.frente !== 'sem-frente' && (
+                      <button className="ms-botao" disabled={ocupado} onClick={() => onAbrir(p.frente, p.frenteNome, p.sessao, p.conta)}>
+                        Abrir sessão
+                      </button>
+                    )}
+                    {(p.origem === 'relato' || p.origem === 'relato-antigo') && (
+                      <button className="fr-acao mv-resolvi" disabled={ocupado} onClick={() => onResolver(p)}>
+                        Já resolvi
+                      </button>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        <section className="mv-gav-sec" aria-label="Agora">
+          <h3 className="mv-gav-sub">Agora</h3>
+          {lista.length === 0 ? (
+            <p className="mv-vazio">Nenhuma sessão hoje</p>
+          ) : (
+            <ul className="mv-agoras">
+              {lista.map((s) => (
+                <li key={s.sessao} className="mv-agora-item">
+                  {gaveta.tipo === 'frente' && (
+                    <p className="mv-agora-nome">
+                      <IconeEstado estado={pedidos.some((p) => p.sessao === s.sessao) ? 'esperando' : s.estado} />
+                      <span>{s.nome}</span>
+                    </p>
+                  )}
+                  <p className="mv-agora-linha" title={s.agoraInteiro || undefined} data-testid="mv-agora-linha">
+                    {s.agora || 'sem relato ainda'}
+                  </p>
+                  <p className="fr-linha-meta">{fmtQuando(s.ultimoTs)}</p>
+                  {podeAbrir && pedidos.every((p) => p.sessao !== s.sessao) && (
+                    <button className="ms-botao" disabled={ocupado} onClick={() => onAbrir(s.frente, s.frenteNome, s.sessao, s.conta)}>
+                      Abrir sessão
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+          {gaveta.tipo === 'frente' && lista.length === 0 && podeAbrir && (
+            <button className="ms-botao" disabled={ocupado} onClick={() => onAbrir(frenteId, frenteNome)}>
+              Abrir no VS Code
+            </button>
+          )}
+        </section>
+      </aside>
+    </div>
+  );
+}
+
+/* ---------- retrato antigo por frente (no "Mais") ---------- */
 
 function LinhaFrente({ f, ocupado, onAbrir }: {
   f: FrenteMestra;

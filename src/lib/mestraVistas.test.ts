@@ -1,0 +1,141 @@
+// Testes das vistas do painel da sessão mestra (Quadro, Mapa, Linha do dia). Dados FALSOS: frentes
+// "alfa", "beta", "gama", sessões aaaa/bbbb/cccc. Rodar: node --test src/lib/mestraVistas.test.ts
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { CartaoSessao, EventoMestra, PedidoMestra } from './mestra.ts';
+import {
+  COLUNAS, COR_ESTADO, PALETA_FRENTES, colunasDoQuadro, corDaFrente, frentesDoMapa, hashDaVista, layoutMapa, linhaDoDia, orbita, rotuloCurto, vistaDoHash,
+} from './mestraVistas.ts';
+
+const H = (h: number, m = 0) => {
+  const d = new Date();
+  d.setHours(h, m, 0, 0);
+  return d.getTime();
+};
+const iso = (t: number) => new Date(t).toISOString();
+
+const C = (p: Partial<CartaoSessao>): CartaoSessao => ({
+  sessao: 'x', nome: 'x', titulo: '', frente: 'alfa', frenteNome: 'Alfa', conta: '', viva: true, estado: 'parada', agora: '', agoraInteiro: '',
+  feitoHoje: [], ultimoTs: iso(H(10)), discreta: false, ...p,
+});
+const P = (p: Partial<PedidoMestra>): PedidoMestra => ({
+  id: 'p', frente: 'alfa', frenteNome: 'Alfa', sessao: 'x', sessaoNome: '', conta: '', texto: 'ok?', inteiro: '', ts: iso(H(9)), origem: 'relato', ...p,
+});
+const E = (p: Partial<EventoMestra>): EventoMestra => ({ ts: iso(H(9)), sessao: 'x', tipo: 'inicio', origem: 'hook', ...p });
+
+const frentes = [{ id: 'alfa', nome: 'Alfa (um, dois)' }, { id: 'beta', nome: 'Beta' }, { id: 'sem-frente', nome: 'Sem frente' }, { id: 'gama', nome: 'Gama' }];
+
+test('hash da vista: Quadro é o padrão; mapa e linha pelo sufixo', () => {
+  assert.equal(vistaDoHash('#/frentes/sessoes'), 'quadro');
+  assert.equal(vistaDoHash('#/frentes/sessoes/mapa'), 'mapa');
+  assert.equal(vistaDoHash('#/frentes/sessoes/linha'), 'linha');
+  assert.equal(vistaDoHash('#/frentes/sessoes/outra'), 'quadro');
+  assert.equal(hashDaVista('quadro'), '/frentes/sessoes');
+  assert.equal(hashDaVista('mapa'), '/frentes/sessoes/mapa');
+});
+
+test('cor da frente é fixa pela ordem do mapa e "sem frente" é neutra', () => {
+  assert.equal(corDaFrente('alfa', frentes), PALETA_FRENTES[0]);
+  assert.equal(corDaFrente('gama', frentes), PALETA_FRENTES[2]); // "sem-frente" não ocupa cor
+  assert.notEqual(corDaFrente('sem-frente', frentes), PALETA_FRENTES[0]);
+  assert.equal(corDaFrente('fora-do-mapa', frentes), corDaFrente('fora-do-mapa', frentes));
+  for (const c of PALETA_FRENTES) assert.ok(!Object.values(COR_ESTADO).includes(c), 'frente não usa cor de estado');
+});
+
+test('rótulo curto corta no parêntese e no limite', () => {
+  assert.equal(rotuloCurto('Alfa (um, dois)'), 'Alfa');
+  assert.equal(rotuloCurto('Nome muito comprido demais', 10), 'Nome muit…');
+  assert.equal(rotuloCurto('Beta / Gama'), 'Beta / Gama');
+});
+
+test('quadro: três colunas pelo estado; esperando vem dos pedidos, com o número', () => {
+  const painel = {
+    esperando: [P({ id: 'a1', sessao: 'aaaa', ts: iso(H(9)) }), P({ id: 'b1', sessao: 'bbbb', ts: iso(H(8)) }), P({ id: 'b2', sessao: 'bbbb', ts: iso(H(10)) })],
+    sessoes: [
+      C({ sessao: 'aaaa', estado: 'esperando' }),
+      C({ sessao: 'bbbb', estado: 'esperando', frente: 'beta' }),
+      C({ sessao: 'cccc', estado: 'trabalhando', ultimoTs: iso(H(11)) }),
+      C({ sessao: 'dddd', estado: 'trabalhando', ultimoTs: iso(H(12)) }),
+      C({ sessao: 'eeee', estado: 'parada', discreta: true, ultimoTs: iso(H(12)) }),
+      C({ sessao: 'ffff', estado: 'fechada', ultimoTs: iso(H(8)) }),
+      C({ sessao: 'gggg', estado: 'esperando' }), // sem pedido aberto: não fica em "Esperando você"
+    ],
+  };
+  const q = colunasDoQuadro(painel);
+  assert.deepEqual(COLUNAS, ['esperando', 'andando', 'parado']);
+  assert.deepEqual(q.esperando.map((b) => [b.sessao.sessao, b.pedidos.length]), [['bbbb', 2], ['aaaa', 1]]);
+  assert.deepEqual(q.andando.map((b) => b.sessao.sessao), ['dddd', 'cccc']);
+  assert.deepEqual(q.parado.map((b) => b.sessao.sessao), ['gggg', 'ffff', 'eeee']); // discreta no fim
+  const total = COLUNAS.reduce((n, c) => n + q[c].length, 0);
+  assert.equal(total, painel.sessoes.length);
+});
+
+test('mapa: estado do nó, pedidos, órbita e frente apagada', () => {
+  const painel = {
+    esperando: [P({ sessao: 'aaaa', frente: 'alfa' })],
+    sessoes: [C({ sessao: 'aaaa', estado: 'esperando', frente: 'alfa' }), C({ sessao: 'cccc', estado: 'trabalhando', frente: 'alfa' }), C({ sessao: 'bbbb', estado: 'trabalhando', frente: 'beta' })],
+  };
+  const nos = frentesDoMapa(frentes, painel);
+  assert.deepEqual(nos.map((n) => n.id), ['alfa', 'beta', 'gama']); // sem-frente vazia fica de fora; ordem do mapa
+  assert.equal(nos[0].estado, 'esperando');
+  assert.equal(nos[0].pedidos, 1);
+  assert.deepEqual(nos[0].sessoes.map((s) => s.coluna), ['esperando', 'andando']);
+  assert.equal(nos[1].estado, 'andando');
+  assert.equal(nos[2].estado, 'parado');
+  assert.equal(nos[2].apagada, true);
+  assert.equal(nos[0].apagada, false);
+  // sem-frente com sessão entra
+  const com = frentesDoMapa(frentes, { esperando: [], sessoes: [C({ sessao: 'zzzz', frente: 'sem-frente' })] });
+  assert.ok(com.some((n) => n.id === 'sem-frente'));
+});
+
+test('layout do mapa é estável e cabe na caixa', () => {
+  const a = layoutMapa(7, 900, 560);
+  const b = layoutMapa(7, 900, 560);
+  assert.deepEqual(a, b);
+  assert.equal(a.nos.length, 7);
+  assert.equal(a.nos[0].x, 450); // o primeiro no topo
+  assert.ok(a.nos[0].y < a.centro.y);
+  for (const w of [340, 900]) {
+    const h = w < 500 ? 460 : 560;
+    for (const p of layoutMapa(11, w, h).nos) {
+      assert.ok(p.x >= 60 && p.x <= w - 60, `x ${p.x} dentro de ${w}`);
+      assert.ok(p.y >= 50 && p.y <= h - 50, `y ${p.y} dentro de ${h}`);
+    }
+  }
+  const o = orbita(12, 30);
+  assert.equal(o.length, 8);
+  for (const p of o) assert.ok(Math.abs(Math.hypot(p.x, p.y) - 30) < 0.2);
+});
+
+test('linha do dia: blocos entre início e parada, emenda curta, losango na espera, andando vai até agora', () => {
+  const agora = H(15);
+  const ev: EventoMestra[] = [
+    E({ sessao: 'aaaa', tipo: 'inicio', ts: iso(H(9)) }),
+    E({ sessao: 'aaaa', tipo: 'parou', ts: iso(H(9, 30)) }),
+    E({ sessao: 'aaaa', tipo: 'parou', ts: iso(H(9, 45)) }), // 15 min depois: emenda (trabalhou de novo)
+    E({ sessao: 'aaaa', tipo: 'parou', ts: iso(H(11)) }), // 75 min depois: não emenda
+    { ts: iso(H(11, 5)), sessao: 'aaaa', tipo: 'espera-ok', origem: 'relato', estado: 'esperando', precisa: [{ id: 'q', texto: 'ok?' }] } as any,
+    E({ sessao: 'bbbb', tipo: 'inicio', ts: iso(H(14)) }),
+    E({ sessao: 'cccc', tipo: 'inicio', ts: iso(H(7, 10)) }),
+    E({ sessao: 'cccc', tipo: 'fim', ts: iso(H(7, 40)) }),
+    E({ sessao: 'aaaa', tipo: 'inicio', ts: iso(agora - 3 * 86400_000) }), // outro dia: fora
+  ];
+  const l = linhaDoDia(ev, [C({ sessao: 'aaaa', estado: 'esperando' }), C({ sessao: 'bbbb', estado: 'trabalhando' }), C({ sessao: 'cccc', estado: 'fechada' })], agora);
+  const [a, b, c] = l.faixas;
+  assert.deepEqual(a.blocos, [{ de: H(9), ate: H(9, 45) }]);
+  assert.deepEqual(a.esperas, [H(11, 5)]);
+  assert.deepEqual(a.toques, [H(11)]); // parou solto, sem começo conhecido
+  assert.deepEqual(b.blocos, [{ de: H(14), ate: agora }]);
+  assert.deepEqual(c.blocos, [{ de: H(7, 10), ate: H(7, 40) }]);
+  assert.equal(l.de, H(7)); // alargou até o primeiro evento (hora cheia)
+  assert.equal(l.ate, H(20));
+  assert.equal(l.agora, agora);
+});
+
+test('linha do dia: sem eventos hoje fica das 8h às 20h', () => {
+  const l = linhaDoDia([], [C({ sessao: 'aaaa' })], H(12));
+  assert.equal(l.de, H(8));
+  assert.equal(l.ate, H(20));
+  assert.deepEqual(l.faixas[0].blocos, []);
+});

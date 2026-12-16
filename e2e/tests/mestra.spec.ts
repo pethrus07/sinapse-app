@@ -47,12 +47,14 @@ test.beforeAll(() => {
     // só hook, parou há 2 h: discreta, com a última fala como "agora"
     { ts: ts(120), sessao: 'dddddddd-0000-4000-8000-000000000000', conta: 'principal', titulo: 'Sessão falsa D', frente: b.id, tipo: 'parou', texto: 'fala antiga falsa', origem: 'hook' },
     { ts: ts(60 * 24 * 9), sessao: 'cccccccc-0000-4000-8000-000000000000', frente: b.id, tipo: 'fim', origem: 'hook' }, // fora dos 7 dias
+    // aberta e trabalhando (busy) desde 40 min atrás: coluna Andando, bloco até o agora na Linha do dia
+    { ts: ts(40), sessao: 'eeeeeeee-0000-4000-8000-000000000000', conta: 'principal', titulo: 'Sessão falsa E', frente: b.id, tipo: 'inicio', origem: 'hook' },
   ]
   mkdirSync(join(TMP, 'estado', 'mestra'), { recursive: true })
   writeFileSync(join(TMP, 'estado', 'mestra', 'eventos.jsonl'), ev.map((e) => JSON.stringify(e)).join('\n') + '\n{quebrado\n')
   writeFileSync(
     join(TMP, 'mestra-agentes.json'),
-    JSON.stringify({ principal: [{ pid: 1, sessionId: 'bbbbbbbb-0000-4000-8000-000000000000', name: 'Sessão falsa B', status: 'waiting', waitingFor: 'input needed' }], conta2: [] }),
+    JSON.stringify({ principal: [{ pid: 1, sessionId: 'bbbbbbbb-0000-4000-8000-000000000000', name: 'Sessão falsa B', status: 'waiting', waitingFor: 'input needed' }, { pid: 2, sessionId: 'eeeeeeee-0000-4000-8000-000000000000', name: 'Sessão falsa E', status: 'busy' }], conta2: [] }),
   )
 })
 
@@ -60,8 +62,8 @@ test('API: eventos de 7 dias, vivas falsas e painel de uma olhada', async ({ req
   const r = await request.get('/api/mestra')
   expect(r.ok()).toBeTruthy()
   const j = await r.json()
-  expect(j.eventos).toHaveLength(6) // o de 9 dias e a linha quebrada ficam fora
-  expect(j.vivas).toHaveLength(1)
+  expect(j.eventos).toHaveLength(7) // o de 9 dias e a linha quebrada ficam fora
+  expect(j.vivas).toHaveLength(2)
   expect(j.mapa.frentes.length).toBe(frentes.length)
   expect(j.painel.esperando.map((p: any) => p.texto)).toEqual(['OK falso para enviar?', 'pedido antigo falso']) // mais antigo primeiro
   const porId = Object.fromEntries(j.painel.sessoes.map((s: any) => [s.sessao.slice(0, 8), s]))
@@ -84,42 +86,50 @@ test('API: abrir valida a entrada e só aceita JSON de origem local', async ({ r
   expect(texto.status()).toBe(403)
 })
 
-test('aba Sessões: esperando você no topo, cartões curtos, Mais, abrir simulado e resolver', async ({ page }) => {
+
+test('Quadro (padrão): três colunas, blocos curtos, gaveta com pedidos, abrir simulado e resolver', async ({ page }) => {
   const erros: string[] = []
   page.on('pageerror', (e) => erros.push(String(e)))
+  await page.setViewportSize({ width: 1440, height: 900 })
   const resp = page.waitForResponse((r) => r.url().endsWith('/api/mestra') && r.ok())
   await page.goto('/#/frentes/sessoes')
   await resp
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('2 coisas esperam você')
   await expect(page.getByRole('tab', { name: 'Sessões' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page.getByRole('tab', { name: 'Quadro' })).toHaveAttribute('aria-selected', 'true')
 
-  const pedidos = page.getByTestId('espera-ok')
-  await expect(pedidos).toHaveCount(2)
-  await expect(pedidos.first()).toContainText('OK falso para enviar?')
-  await expect(pedidos.nth(1)).toContainText('pedido antigo falso')
+  const colEsp = page.getByTestId('mv-coluna-esperando')
+  const colAnd = page.getByTestId('mv-coluna-andando')
+  const colPar = page.getByTestId('mv-coluna-parado')
+  await expect(colEsp.getByTestId('mv-bloco')).toHaveCount(2)
+  await expect(colAnd.getByTestId('mv-bloco')).toHaveCount(1)
+  await expect(colAnd).toContainText('Sessão falsa E')
+  await expect(colPar.getByTestId('mv-bloco').filter({ hasText: 'Sessão falsa D' })).toHaveCount(1)
+  // o bloco mostra só frente, nome e o número de pedidos: nada do texto do pedido nem do "agora"
+  const blocoA = colEsp.getByTestId('mv-bloco').filter({ hasText: 'Sessão falsa A' })
+  await expect(blocoA.locator('.mv-numero')).toHaveText('1')
+  await expect(page.getByTestId('mv-quadro')).not.toContainText('OK falso para enviar?')
+  await expect(page.getByTestId('mv-quadro')).not.toContainText('rascunho falso pronto')
+  // blocos da mesma frente têm a mesma cor; frentes diferentes, cores diferentes
+  const corDe = (l: any) => l.evaluate((el: HTMLElement) => el.style.getPropertyValue('--mv-frente'))
+  const corA = await corDe(blocoA)
+  const corB = await corDe(colEsp.getByTestId('mv-bloco').filter({ hasText: 'Sessão falsa B' }))
+  const corE = await corDe(colAnd.getByTestId('mv-bloco').first())
+  expect(corA).not.toBe(corB)
+  expect(corB).toBe(corE)
+  await page.screenshot({ path: `${SHOTS}/19-mestra-quadro.png`, fullPage: true })
 
-  const cartaoA = page.getByTestId('mestra-sessao').filter({ hasText: 'Sessão falsa A' })
-  await expect(cartaoA).toHaveCount(1)
-  await expect(cartaoA).toContainText('esperando você')
-  await expect(cartaoA).toContainText('rascunho falso pronto')
-  await expect(cartaoA).toContainText('feito hoje: 2')
-  // texto longo só no Mais (fechado)
-  expect(await cartaoA.locator('details:has(.ms-mais)').evaluate((d) => (d as HTMLDetailsElement).open)).toBe(false)
-  await expect(page.getByTestId('mestra-discreta').filter({ hasText: 'Sessão falsa D' })).toHaveCount(1)
-  // nenhuma linha à vista passa de 120 caracteres
-  const linhas = await page.locator('.ms-agora, .ms-pedido-texto').allInnerTexts()
-  for (const l of linhas) expect(l.length).toBeLessThanOrEqual(120)
-  await page.screenshot({ path: `${SHOTS}/19-mestra-sessoes.png`, fullPage: true })
-
-  // feito hoje e Mais abrem as linhas; o Mais mostra o texto inteiro
-  await cartaoA.locator('.ms-det summary', { hasText: 'feito hoje' }).click()
-  await expect(cartaoA).toContainText('li o pacote falso')
-  await cartaoA.locator('.ms-det summary', { hasText: 'Mais' }).click()
-  await expect(cartaoA.locator('.ms-mais')).toContainText('x'.repeat(200))
-  await page.screenshot({ path: `${SHOTS}/20-mestra-sessoes-mais.png`, fullPage: true })
+  // gaveta: pedidos com as ações e o "agora" de uma linha
+  await blocoA.click()
+  const gaveta = page.getByTestId('mestra-gaveta')
+  await expect(gaveta).toBeVisible()
+  await expect(gaveta.getByTestId('espera-ok')).toHaveCount(1)
+  await expect(gaveta.getByTestId('espera-ok')).toContainText('OK falso para enviar?')
+  await expect(gaveta.getByTestId('mv-agora-linha')).toHaveText('rascunho falso pronto')
+  await page.screenshot({ path: `${SHOTS}/20-mestra-gaveta.png` })
 
   const post = page.waitForResponse((r) => r.url().endsWith('/api/mestra/abrir'))
-  await pedidos.first().getByRole('button', { name: 'Abrir sessão' }).click()
+  await gaveta.getByTestId('espera-ok').getByRole('button', { name: 'Abrir sessão' }).click()
   const j = await (await post).json()
   expect(j.simulado).toBe(true)
   expect(j.sessao).toBe(uuidDona)
@@ -128,12 +138,15 @@ test('aba Sessões: esperando você no topo, cartões curtos, Mais, abrir simula
   expect(j.args).toContain('--user-data-dir')
   await expect(page.getByTestId('mestra-aviso')).toContainText('Simulado')
 
-  // "Já resolvi" grava o resolvido e o pedido sai da lista
-  await pedidos.first().getByRole('button', { name: 'Já resolvi' }).click()
-  await expect(pedidos).toHaveCount(1)
+  // "Já resolvi" grava o resolvido; o pedido sai e a sessão deixa a coluna "Esperando você"
+  await gaveta.getByRole('button', { name: 'Já resolvi' }).click()
+  await expect(gaveta.getByTestId('espera-ok')).toHaveCount(0)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('1 coisa espera você')
   const inbox = readFileSync(join(TMP, 'estado', 'mestra', 'eventos.jsonl'), 'utf8')
   expect(inbox).toContain('"resolve":["abc123"]')
+  await page.keyboard.press('Escape')
+  await expect(gaveta).toHaveCount(0)
+  await expect(colEsp.getByTestId('mv-bloco')).toHaveCount(1)
 
   // o retrato por frente segue no Mais
   await page.locator('.fr-mais > summary').click()
@@ -143,15 +156,112 @@ test('aba Sessões: esperando você no topo, cartões curtos, Mais, abrir simula
   await page.getByRole('tab', { name: 'Vagas' }).click()
   await expect(page).toHaveURL(/#\/frentes$/)
   await page.getByRole('tab', { name: 'Sessões' }).click()
-  await expect(page.getByTestId('espera-ok')).toHaveCount(1)
+  await expect(page.getByTestId('mv-quadro')).toBeVisible()
   expect(erros).toEqual([])
 })
 
-test('celular: a aba cabe sem rolar de lado', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 })
+test('Mapa: você no centro, frentes em volta com cor de estado, apagadas, posição estável e gaveta', async ({ page }) => {
+  const erros: string[] = []
+  page.on('pageerror', (e) => erros.push(String(e)))
+  await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/#/frentes/sessoes')
-  await expect(page.getByTestId('espera-ok')).toHaveCount(1)
-  const largura = await page.locator('.pad-scroll').evaluate((el) => el.scrollWidth - el.clientWidth)
-  expect(largura).toBeLessThanOrEqual(1)
-  await page.screenshot({ path: `${SHOTS}/21-mestra-celular.png`, fullPage: true })
+  await page.getByRole('tab', { name: 'Mapa' }).click()
+  await expect(page).toHaveURL(/#\/frentes\/sessoes\/mapa$/)
+  const nos = page.getByTestId('mv-no')
+  await expect(nos.first()).toBeVisible()
+  const reais = frentes.filter((f) => f.id !== 'sem-frente').length
+  expect(await nos.count()).toBeGreaterThanOrEqual(reais)
+  await expect(page.getByTestId('mv-centro')).toContainText(/^[12]/) // 1 depois do "Já resolvi" do Quadro
+  const [, b] = frentes.filter((f) => f.dona)
+  const noB = page.locator(`[data-testid="mv-no"][aria-label^="${b.nome}:"]`)
+  await expect(noB).toHaveAttribute('data-estado', 'esperando')
+  await expect(page.locator('[data-estado="apagada"]').first()).toBeVisible()
+  // nenhum rótulo sai da caixa nem encosta em outro
+  const caixas = await page.locator('.mv-no-rot').evaluateAll((els) => els.map((e) => (e as SVGGraphicsElement).getBoundingClientRect()).map((r) => ({ x: r.x, y: r.y, w: r.width, h: r.height })))
+  const svg = await page.locator('.mv-mapa svg').boundingBox()
+  for (const r of caixas) {
+    expect(r.x).toBeGreaterThanOrEqual(svg!.x - 0.5)
+    expect(r.x + r.w).toBeLessThanOrEqual(svg!.x + svg!.width + 0.5)
+  }
+  for (let i = 0; i < caixas.length; i++)
+    for (let k = i + 1; k < caixas.length; k++) {
+      const a = caixas[i], c = caixas[k]
+      const cruza = a.x < c.x + c.w && c.x < a.x + a.w && a.y < c.y + c.h && c.y < a.y + a.h
+      expect(cruza, `rótulos ${i} e ${k} se sobrepõem`).toBe(false)
+    }
+  // posição estável: depois de atualizar (foco na janela), os nós ficam no mesmo lugar
+  const antes = await page.locator('.mv-no-circ').evaluateAll((els) => els.map((e) => `${e.getAttribute('cx')},${e.getAttribute('cy')}`))
+  const resp = page.waitForResponse((r) => r.url().endsWith('/api/mestra') && r.ok())
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await resp
+  await page.waitForTimeout(200)
+  const depois = await page.locator('.mv-no-circ').evaluateAll((els) => els.map((e) => `${e.getAttribute('cx')},${e.getAttribute('cy')}`))
+  expect(depois).toEqual(antes)
+  await page.screenshot({ path: `${SHOTS}/21-mestra-mapa.png`, fullPage: true })
+
+  await noB.click()
+  const gaveta = page.getByTestId('mestra-gaveta')
+  await expect(gaveta).toBeVisible()
+  await expect(gaveta.getByTestId('espera-ok')).toContainText('pedido antigo falso')
+  await expect(gaveta.locator('.mv-agora-item')).toHaveCount(3) // B, D e E são da mesma frente
+  await page.screenshot({ path: `${SHOTS}/22-mestra-mapa-gaveta.png` })
+  await gaveta.getByRole('button', { name: 'Fechar' }).click()
+  await expect(gaveta).toHaveCount(0)
+  expect(erros).toEqual([])
 })
+
+test('Linha do dia: uma faixa por sessão, blocos, losango da espera e a marca do agora', async ({ page }) => {
+  const erros: string[] = []
+  page.on('pageerror', (e) => erros.push(String(e)))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/#/frentes/sessoes/linha')
+  await expect(page.getByRole('tab', { name: 'Linha do dia' })).toHaveAttribute('aria-selected', 'true')
+  const faixas = page.getByTestId('mv-faixa')
+  await expect(faixas.first()).toBeVisible()
+  const n = await faixas.count()
+  expect(n).toBeGreaterThanOrEqual(3)
+  await expect(page.getByTestId('mv-agora')).toHaveCount(1)
+  await expect(page.getByTestId('mv-losango').first()).toBeVisible()
+  // a sessão E está andando: tem bloco que chega até a marca do agora
+  const faixaE = faixas.filter({ has: page.locator('title', { hasText: 'Sessão falsa E' }) })
+  await expect(faixaE.locator('rect[rx="4"]')).toHaveCount(1)
+  const bloco = await faixaE.locator('rect[rx="4"]').boundingBox()
+  const agora = await page.getByTestId('mv-agora').locator('line').boundingBox()
+  expect(Math.abs(bloco!.x + bloco!.width - agora!.x)).toBeLessThan(4)
+  await page.screenshot({ path: `${SHOTS}/23-mestra-linha.png`, fullPage: true })
+  await faixaE.click()
+  await expect(page.getByTestId('mestra-gaveta')).toContainText('Sessão falsa E')
+  expect(erros).toEqual([])
+})
+
+for (const vista of ['quadro', 'mapa', 'linha'] as const) {
+  test(`celular: ${vista} cabe sem rolar de lado`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/#/frentes/sessoes' + (vista === 'quadro' ? '' : '/' + vista))
+    const alvo = vista === 'quadro' ? 'mv-quadro' : vista === 'mapa' ? 'mv-mapa' : 'mv-linha'
+    await expect(page.getByTestId(alvo)).toBeVisible()
+    await expect(page.locator(`[data-testid="${alvo}"] svg, [data-testid="${alvo}"] .mv-bloco`).first()).toBeVisible()
+    const largura = await page.locator('.pad-scroll').evaluate((el) => el.scrollWidth - el.clientWidth)
+    expect(largura).toBeLessThanOrEqual(1)
+    if (vista === 'quadro') {
+      // colunas empilhadas
+      const [a, b] = await Promise.all(['esperando', 'andando'].map((c) => page.getByTestId(`mv-coluna-${c}`).boundingBox()))
+      expect(b!.y).toBeGreaterThan(a!.y + a!.height - 1)
+    }
+    if (vista === 'mapa') {
+      const svg = await page.locator('.mv-mapa svg').boundingBox()
+      for (const r of await page.locator('.mv-no-rot').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON()))) {
+        expect(r.x).toBeGreaterThanOrEqual(svg!.x - 0.5)
+        expect(r.x + r.width).toBeLessThanOrEqual(svg!.x + svg!.width + 0.5)
+      }
+    }
+    await page.screenshot({ path: `${SHOTS}/24-mestra-celular-${vista}.png`, fullPage: true })
+    if (vista === 'quadro') {
+      await page.getByTestId('mv-bloco').first().click()
+      await expect(page.getByTestId('mestra-gaveta')).toBeVisible()
+      const g = await page.getByTestId('mestra-gaveta').boundingBox()
+      expect(g!.width).toBeLessThanOrEqual(390)
+      await page.screenshot({ path: `${SHOTS}/25-mestra-celular-gaveta.png` })
+    }
+  })
+}
