@@ -1,7 +1,7 @@
 /* Sessão mestra: as três vistas do painel (Quadro, Mapa, Linha do dia). Só lógica pura, testada em
    mestraVistas.test.ts com dados falsos. Nenhuma frente, sessão ou cliente aqui: tudo vem do
    GET /api/mestra (o mapa mora no vault). */
-import type { CartaoSessao, EventoMestra, FrenteMestra, PedidoMestra, SeloSessao } from './mestra.ts';
+import type { CartaoSessao, EventoMestra, FrenteMestra, PedidoMestra, PedidoPedro, SeloSessao } from './mestra.ts';
 
 export type Vista = 'quadro' | 'mapa' | 'linha';
 export const VISTAS: { id: Vista; rotulo: string }[] = [
@@ -20,11 +20,32 @@ export const hashDaVista = (v: Vista) => (v === 'quadro' ? '/frentes/sessoes' : 
 
 /** Estado das colunas e dos nós. Cores conferidas contra o fundo do tema (#0C0E14 e #11141C):
     âmbar 8,5:1, verde 8,3:1, cinza 5,0:1 contra #11141C (WCAG AA para texto). Número dentro do
-    círculo de estado vai em #0C0E14 (8,9 / 8,7 / 5,2:1). Medido 16/12/2026. */
-export type Coluna = 'esperando' | 'andando' | 'parado';
-export const COR_ESTADO: Record<Coluna, string> = { esperando: '#E8A33D', andando: '#4CC38A', parado: '#7E8595' };
-export const ROTULO_COLUNA: Record<Coluna, string> = { esperando: 'Esperando você', andando: 'Andando', parado: 'Parado' };
-export const COLUNAS: Coluna[] = ['esperando', 'andando', 'parado'];
+    círculo de estado vai em #0C0E14 (8,9 / 8,7 / 5,2:1). Medido 16/12/2026.
+    Kanban de 16/12/2026 (o Pedro: "colocar o que foi concluído, o que está em espera efetiva e o que depende de algo
+    esperando outra coisa"): Aguardando terceiros em índigo #8C94FF, 6,83:1 contra #11141C e 7,16:1 contra #0C0E14
+    (número dentro em #0C0E14, 7,16:1); Concluído hoje em verde-sálvia #7FA391, 6,62:1 contra #11141C e 6,94:1 contra
+    #0C0E14. Nenhuma das duas está na paleta das frentes nem nos estados de antes. Medido 16/12/2026 (WCAG 2.x). */
+export type Coluna = 'esperando' | 'andando' | 'aguardando' | 'parado' | 'concluido';
+export const COR_ESTADO: Record<Coluna, string> = {
+  esperando: '#E8A33D',
+  andando: '#4CC38A',
+  aguardando: '#8C94FF',
+  parado: '#7E8595',
+  concluido: '#7FA391',
+};
+export const ROTULO_COLUNA: Record<Coluna, string> = {
+  esperando: 'Sua ação',
+  andando: 'Andando',
+  aguardando: 'Aguardando terceiros',
+  parado: 'Parado',
+  concluido: 'Concluído hoje',
+};
+/** As colunas do Quadro, nesta ordem. "Concluído hoje" fica recolhida até o Pedro abrir (escolha no localStorage). */
+export const COLUNAS: Coluna[] = ['esperando', 'andando', 'aguardando', 'parado', 'concluido'];
+/** Chave do localStorage com a escolha "Concluído hoje" aberta ("1") ou recolhida (padrão). */
+export const CHAVE_CONCLUIDO_ABERTO = 'sinapse.mestra.concluidoAberto';
+/** Itens à vista na coluna Concluído hoje aberta; o resto em "mais N". */
+export const CONCLUIDOS_A_VISTA = 8;
 /** Âmbar mais fraco: só pedidos respondidos há mais de 30 min que a sessão não executou. 5,6:1 contra #11141C;
     número dentro em #0C0E14, 5,8:1 (medido 16/12/2026). */
 export const COR_VENCIDO = '#A8885C';
@@ -73,7 +94,15 @@ export function rotuloCurto(nome: string, n = 16): string {
 /* ---------- Quadro ---------- */
 
 export const colunaDoEstado = (e: CartaoSessao['estado']): Coluna =>
-  e === 'esperando' ? 'esperando' : e === 'trabalhando' ? 'andando' : 'parado';
+  e === 'esperando'
+    ? 'esperando'
+    : e === 'trabalhando'
+      ? 'andando'
+      : e === 'aguardando'
+        ? 'aguardando'
+        : e === 'concluida'
+          ? 'concluido'
+          : 'parado';
 
 /** Cartão em que o pedido aparece: o de quem pediu, ou o da frente dele quando veio pela mestra. */
 export const blocoDoPedido = (p: Pick<PedidoMestra, 'bloco' | 'sessao'>) => p.bloco || p.sessao;
@@ -92,12 +121,13 @@ export interface BlocoQuadro {
   permissao: { total: number; ferramentas: string[] };
 }
 
-/** Agrupa as sessões do painel nas 3 colunas. Pedido respondido não conta como "esperando você": a sessão
-    sem outro pedido vai para Andando. Esperando: os de pedido sem resposta antes dos vencidos, depois mais
-    pedidos e mais antigo primeiro; Andando: mais recente primeiro; Parado: discretas no fim, mais recente
-    primeiro. */
+/** Agrupa as sessões do painel nas 5 colunas. Pedido respondido não conta como "sua ação": a sessão sem outro
+    pedido vai para Andando. Sua ação: os de pedido sem resposta antes dos vencidos, depois mais pedidos e mais
+    antigo primeiro; Andando: mais recente primeiro; Aguardando terceiros: quem espera há mais tempo primeiro;
+    Parado (parou no meio, há menos de 30 min): mais recente primeiro; Concluído (terminou, ou parada há mais de
+    30 min sem pedido): mais recente primeiro. */
 export function colunasDoQuadro(painel: PainelVistas): Record<Coluna, BlocoQuadro[]> {
-  const out: Record<Coluna, BlocoQuadro[]> = { esperando: [], andando: [], parado: [] };
+  const out: Record<Coluna, BlocoQuadro[]> = { esperando: [], andando: [], aguardando: [], parado: [], concluido: [] };
   for (const s of painel.sessoes) {
     const pedidos = painel.esperando.filter((p) => blocoDoPedido(p) === s.sessao && p.situacao !== 'respondido');
     const respondidos = [...painel.esperando, ...(painel.respondidos || [])].filter((p) => blocoDoPedido(p) === s.sessao && p.situacao === 'respondido');
@@ -120,8 +150,67 @@ export function colunasDoQuadro(painel: PainelVistas): Record<Coluna, BlocoQuadr
     (a, b) => Number(a.vencido) - Number(b.vencido) || b.pedidos.length - a.pedidos.length || maisAntigo(a) - maisAntigo(b),
   );
   out.andando.sort((a, b) => ms(b.sessao.ultimoTs) - ms(a.sessao.ultimoTs));
+  const desde = (b: BlocoQuadro) => Math.min(...(b.sessao.aguarda || []).map((x) => ms(x.desde) || Infinity), ms(b.sessao.ultimoTs) || Infinity);
+  out.aguardando.sort((a, b) => desde(a) - desde(b));
   out.parado.sort((a, b) => Number(a.sessao.discreta) - Number(b.sessao.discreta) || ms(b.sessao.ultimoTs) - ms(a.sessao.ultimoTs));
+  out.concluido.sort((a, b) => ms(b.sessao.ultimoTs) - ms(a.sessao.ultimoTs));
   return out;
+}
+
+/** "aguarda fornecedor mandar o token" (sem repetir o verbo quando o texto já começa com ele). */
+export function rotuloAguarda(texto: string): string {
+  const t = String(texto || '').trim();
+  return /^(aguarda|espera|esperando|aguardando)\b/i.test(t) ? t : 'aguarda ' + t;
+}
+
+/** Um item da coluna Concluído hoje. tipo: feito (--feito do relato, ou pedido respondido e fechado), resolvido
+    (pedido fechado sem resposta pelo painel), sessao (sessão concluída sem nenhum item hoje) ou meu (pedido do Pedro
+    à mestra que ela marcou feito). */
+export interface ItemConcluido {
+  chave: string;
+  tipo: 'feito' | 'resolvido' | 'sessao' | 'meu';
+  texto: string;
+  inteiro: string;
+  ts: string;
+  /** cartão da sessão (a gaveta abre nele); vazio no pedido do Pedro */
+  sessao: string;
+  sessaoNome: string;
+  frente: string;
+  frenteNome: string;
+  resposta?: string;
+}
+
+const hojeDe = (t: number, agora: number) => {
+  const a = new Date(t);
+  const b = new Date(agora);
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+};
+
+/** Tudo o que ficou pronto hoje, o mais recente primeiro: os feitos de cada sessão, os pedidos fechados, as sessões
+    concluídas sem nenhum item (uma linha com o "agora" dela) e os pedidos do Pedro à mestra feitos hoje. */
+export function concluidosDoQuadro(painel: PainelVistas, meus: PedidoPedro[] = [], agora = Date.now()): ItemConcluido[] {
+  const out: ItemConcluido[] = [];
+  const cols = colunasDoQuadro(painel);
+  const concluidas = new Set(cols.concluido.map((b) => b.sessao.sessao));
+  for (const s of painel.sessoes) {
+    const base = { sessao: s.sessao, sessaoNome: s.nome, frente: s.frente, frenteNome: s.frenteNome };
+    const antes = out.length;
+    (s.feitoHoje || []).forEach((f, i) =>
+      out.push({ ...base, chave: `f:${s.sessao}:${i}`, tipo: 'feito', texto: f.texto, inteiro: f.inteiro || '', ts: f.ts, ...(f.resposta ? { resposta: f.resposta } : {}) }),
+    );
+    for (const r of s.resolvidosHoje || []) out.push({ ...base, chave: 'r:' + r.id, tipo: 'resolvido', texto: r.texto, inteiro: r.inteiro || '', ts: r.ts });
+    if (concluidas.has(s.sessao) && out.length === antes)
+      out.push({ ...base, chave: 's:' + s.sessao, tipo: 'sessao', texto: s.agora || 'terminou o que tinha', inteiro: s.agoraInteiro || '', ts: s.ultimoTs });
+  }
+  for (const p of meus) {
+    const t = p.estadoTs || p.ts;
+    if (p.estado !== 'feito' || !hojeDe(Date.parse(t), agora)) continue;
+    out.push({
+      chave: 'm:' + p.id, tipo: 'meu', texto: p.texto, inteiro: '', ts: t, sessao: '', sessaoNome: '', frente: p.frente || '', frenteNome: '',
+      ...(p.resposta ? { resposta: p.resposta } : {}),
+    });
+  }
+  return out.sort((a, b) => (Date.parse(b.ts) || 0) - (Date.parse(a.ts) || 0));
 }
 
 /* ---------- Mapa ---------- */
@@ -138,7 +227,8 @@ export interface NoFrente {
 }
 
 /** Um nó por frente do mapa (na ordem do mapa, para o layout não mudar). "Sem frente" só entra se tiver
-    sessão hoje. Estado do nó: algum pedido = esperando; alguma andando = andando; senão parado.
+    sessão hoje. Estado do nó: algum pedido = esperando; alguma andando = andando; alguma aguardando terceiros =
+    aguardando; alguma parada = parado; senão (só concluídas) concluido.
     Apagada = nenhuma sessão viva ou com atividade hoje. Pedido respondido não pinta o nó de âmbar. */
 export function frentesDoMapa(frentes: Pick<FrenteMestra, 'id' | 'nome'>[], painel: PainelVistas): NoFrente[] {
   const cols = colunasDoQuadro(painel);
@@ -158,7 +248,16 @@ export function frentesDoMapa(frentes: Pick<FrenteMestra, 'id' | 'nome'>[], pain
     if (f.id === 'sem-frente' && !sessoes.length) continue;
     const meus = painel.esperando.filter((p) => p.frente === f.id && p.situacao !== 'respondido');
     const pedidos = meus.length;
-    const estado: Coluna = pedidos || sessoes.some((s) => s.coluna === 'esperando') ? 'esperando' : sessoes.some((s) => s.coluna === 'andando') ? 'andando' : 'parado';
+    const tem = (c: Coluna) => sessoes.some((s) => s.coluna === c);
+    const estado: Coluna = pedidos || tem('esperando')
+      ? 'esperando'
+      : tem('andando')
+        ? 'andando'
+        : tem('aguardando')
+          ? 'aguardando'
+          : sessoes.length && !tem('parado')
+            ? 'concluido'
+            : 'parado';
     const vencido = pedidos > 0 && meus.every((p) => p.situacao === 'vencido');
     nos.push({ id: f.id, nome: f.nome, estado, pedidos, vencido, sessoes, apagada: sessoes.length === 0 && pedidos === 0 });
   }
@@ -210,6 +309,8 @@ export interface FaixaSessao {
   toques: number[];
   /** quando o Pedro respondeu um pedido desta sessão pelo painel */
   respostas: number[];
+  /** quando a sessão passou a aguardar terceiros (relato --estado aguardando depois de outro estado) */
+  aguardas: number[];
 }
 export interface LinhaDoDia {
   de: number;
@@ -223,7 +324,7 @@ export const EMENDA_MS = 20 * 60_000;
 
 const PARA = (e: EventoMestra) =>
   e.tipo === 'parou' || e.tipo === 'fim' || e.tipo === 'espera-ok' || e.tipo === 'fez' || e.tipo === 'travou' ||
-  (e.origem === 'relato' && (((e as any).estado === 'parada') || ((e as any).estado === 'esperando')));
+  (e.origem === 'relato' && ['parada', 'esperando', 'aguardando', 'concluida'].includes((e as any).estado));
 const ESPERA = (e: EventoMestra) => e.tipo === 'espera-ok' || ((e as any).precisa?.length ?? 0) > 0;
 
 /** Faixa do dia: das 8h às 20h, alargada até o primeiro e o último evento e até agora. Uma linha por
@@ -249,11 +350,18 @@ export function linhaDoDia(eventos: EventoMestra[], sessoes: CartaoSessao[], ago
     const blocos: { de: number; ate: number }[] = [];
     const esperas: number[] = [];
     const toques: number[] = [];
+    const aguardas: number[] = [];
+    let estadoAntes = '';
     let aberto: number | null = null;
     let ultimaParada: number | null = null;
     for (const { e, t } of meus) {
       if (e.tipo === ('resolvido' as any)) continue;
       if (ESPERA(e)) esperas.push(t);
+      if (e.origem === 'relato') {
+        const est = String((e as any).estado || '');
+        if (est === 'aguardando' && estadoAntes !== 'aguardando') aguardas.push(t);
+        estadoAntes = est;
+      }
       if (PARA(e)) {
         // a emenda só vale de um "parou" do hook a outro (o relato sai de dentro do trabalho)
         const hook = e.origem !== 'relato';
@@ -284,9 +392,9 @@ export function linhaDoDia(eventos: EventoMestra[], sessoes: CartaoSessao[], ago
           .filter((t) => t >= inicioDia && t < fimDia),
       ),
     ].sort((a, b) => a - b);
-    faixas.push({ sessao: s.sessao, nome: s.nome, frente: s.frente, frenteNome: s.frenteNome, blocos: juntos, esperas, toques, respostas });
+    faixas.push({ sessao: s.sessao, nome: s.nome, frente: s.frente, frenteNome: s.frenteNome, blocos: juntos, esperas, toques, respostas, aguardas });
   }
-  const tempos = faixas.flatMap((f) => [...f.blocos.flatMap((b) => [b.de, b.ate]), ...f.esperas, ...f.toques, ...f.respostas]);
+  const tempos = faixas.flatMap((f) => [...f.blocos.flatMap((b) => [b.de, b.ate]), ...f.esperas, ...f.toques, ...f.respostas, ...f.aguardas]);
   if (agora >= inicioDia && agora < fimDia) tempos.push(agora);
   if (tempos.length) {
     de = Math.min(de, Math.floor(Math.min(...tempos) / 3600_000) * 3600_000);

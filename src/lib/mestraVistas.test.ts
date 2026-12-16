@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CartaoSessao, EventoMestra, PedidoMestra } from './mestra.ts';
 import {
+  CONCLUIDOS_A_VISTA, ROTULO_COLUNA, concluidosDoQuadro, rotuloAguarda,
   COLUNAS, COR_ESTADO, blocoDoPedido, COR_VENCIDO, PALETA_FRENTES, colunasDoQuadro, corDaFrente, frentesDoMapa, hashDaVista, layoutMapa, linhaDoDia, orbita, rotuloCurto, seloDePermissao, vistaDoHash,
 } from './mestraVistas.ts';
 
@@ -48,7 +49,7 @@ test('rótulo curto corta no parêntese e no limite', () => {
   assert.equal(rotuloCurto('Beta / Gama'), 'Beta / Gama');
 });
 
-test('quadro: três colunas pelo estado; esperando vem dos pedidos, com o número', () => {
+test('quadro: cinco colunas pelo estado; esperando vem dos pedidos, com o número', () => {
   const painel = {
     esperando: [P({ id: 'a1', sessao: 'aaaa', ts: iso(H(9)) }), P({ id: 'b1', sessao: 'bbbb', ts: iso(H(8)) }), P({ id: 'b2', sessao: 'bbbb', ts: iso(H(10)) })],
     sessoes: [
@@ -56,16 +57,18 @@ test('quadro: três colunas pelo estado; esperando vem dos pedidos, com o númer
       C({ sessao: 'bbbb', estado: 'esperando', frente: 'beta' }),
       C({ sessao: 'cccc', estado: 'trabalhando', ultimoTs: iso(H(11)) }),
       C({ sessao: 'dddd', estado: 'trabalhando', ultimoTs: iso(H(12)) }),
-      C({ sessao: 'eeee', estado: 'parada', discreta: true, ultimoTs: iso(H(12)) }),
+      C({ sessao: 'eeee', estado: 'concluida', discreta: true, ultimoTs: iso(H(12)) }),
       C({ sessao: 'ffff', estado: 'fechada', ultimoTs: iso(H(8)) }),
       C({ sessao: 'gggg', estado: 'esperando' }), // sem pedido aberto: não fica em "Esperando você"
     ],
   };
   const q = colunasDoQuadro(painel);
-  assert.deepEqual(COLUNAS, ['esperando', 'andando', 'parado']);
+  assert.deepEqual(COLUNAS, ['esperando', 'andando', 'aguardando', 'parado', 'concluido']);
+  assert.deepEqual(COLUNAS.map((c) => ROTULO_COLUNA[c]), ['Sua ação', 'Andando', 'Aguardando terceiros', 'Parado', 'Concluído hoje']);
   assert.deepEqual(q.esperando.map((b) => [b.sessao.sessao, b.pedidos.length]), [['bbbb', 2], ['aaaa', 1]]);
   assert.deepEqual(q.andando.map((b) => b.sessao.sessao), ['dddd', 'cccc']);
-  assert.deepEqual(q.parado.map((b) => b.sessao.sessao), ['gggg', 'ffff', 'eeee']); // discreta no fim
+  assert.deepEqual(q.parado.map((b) => b.sessao.sessao), ['gggg', 'ffff']);
+  assert.deepEqual(q.concluido.map((b) => b.sessao.sessao), ['eeee'], 'parada há 30 min (discreta) vira concluída');
   const total = COLUNAS.reduce((n, c) => n + q[c].length, 0);
   assert.equal(total, painel.sessoes.length);
 });
@@ -257,4 +260,107 @@ test('quadro: permissão pedida na aba aparece no bloco com a ferramenta; pedido
   assert.equal(seloDePermissao(por.b), 'Permissão pedida na aba · Bash, Edit');
   assert.equal(seloDePermissao(por.c), '', 'sem permissão não tem selo');
   assert.equal(seloDePermissao(por.d), '1 permissão na aba', 'misturado com pedido comum: só conta');
+});
+
+/* ---------- kanban de 16/12/2026: Aguardando terceiros e Concluído hoje ---------- */
+
+const lum = (h: string) => {
+  const c = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+};
+const contraste = (a: string, b: string) => {
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+};
+
+test('cores novas: aguardando e concluído fora da paleta, distintas dos estados, contraste >= 4,5 nos dois fundos', () => {
+  for (const c of ['aguardando', 'concluido'] as const) {
+    const cor = COR_ESTADO[c];
+    assert.ok(!PALETA_FRENTES.includes(cor), c + ' fora da paleta das frentes');
+    assert.equal(Object.values(COR_ESTADO).filter((x) => x === cor).length, 1, c + ' com cor própria');
+    assert.notEqual(cor, COR_VENCIDO);
+    for (const fundo of ['#11141C', '#0C0E14']) assert.ok(contraste(cor, fundo) >= 4.5, `${c} contra ${fundo}: ${contraste(cor, fundo).toFixed(2)}`);
+  }
+  assert.ok(Math.abs(contraste(COR_ESTADO.aguardando, '#11141C') - 6.83) < 0.01, 'o número anotado no comentário');
+});
+
+test('quadro: aguardando terceiros tem coluna própria, quem espera há mais tempo primeiro; pedido aberto vence', () => {
+  const painel = {
+    esperando: [P({ id: 'x1', sessao: 'pppp' })],
+    sessoes: [
+      C({ sessao: 'aaaa', estado: 'aguardando', aguarda: [{ texto: 'fornecedor mandar o token', desde: iso(H(11)) }], ultimoTs: iso(H(12)) }),
+      C({ sessao: 'bbbb', estado: 'aguardando', aguarda: [{ texto: 'deploy da outra sessão', desde: iso(H(9)) }], ultimoTs: iso(H(13)) }),
+      C({ sessao: 'pppp', estado: 'esperando', aguarda: [{ texto: 'cliente responder', desde: iso(H(8)) }] }),
+    ],
+  };
+  const q = colunasDoQuadro(painel);
+  assert.deepEqual(q.aguardando.map((b) => b.sessao.sessao), ['bbbb', 'aaaa']);
+  assert.deepEqual(q.esperando.map((b) => b.sessao.sessao), ['pppp'], 'pedido aberto do Pedro: Sua ação');
+  assert.equal(rotuloAguarda('fornecedor mandar o token'), 'aguarda fornecedor mandar o token');
+  assert.equal(rotuloAguarda('Aguarda o cliente'), 'Aguarda o cliente');
+});
+
+test('concluído hoje: feitos, pedidos resolvidos, sessão concluída sem item e pedidos do Pedro feitos hoje; mais recente primeiro', () => {
+  const agora = H(18);
+  const painel = {
+    esperando: [],
+    sessoes: [
+      C({ sessao: 'aaaa', estado: 'trabalhando', feitoHoje: [{ texto: 'subi a correção', inteiro: '', ts: iso(H(10)) }, { texto: 'Apago?', inteiro: '', ts: iso(H(15)), resposta: 'Sim', respostaTs: iso(H(14)) }] }),
+      C({ sessao: 'bbbb', estado: 'concluida', frente: 'beta', frenteNome: 'Beta', agora: 'mandei o acompanhamento', ultimoTs: iso(H(12)) }),
+      C({ sessao: 'cccc', estado: 'parada', resolvidosHoje: [{ id: 'r1', texto: 'Posso fechar?', inteiro: '', ts: iso(H(16)) }] }),
+      C({ sessao: 'dddd', estado: 'concluida', feitoHoje: [{ texto: 'registrei', inteiro: '', ts: iso(H(11)) }], ultimoTs: iso(H(11)) }),
+    ],
+  };
+  const meus = [
+    { id: 'm1', ts: iso(H(9)), texto: 'organiza a fila', frente: '', estado: 'feito' as const, estadoTs: iso(H(17)), resposta: 'fila em ordem' },
+    { id: 'm2', ts: iso(H(9)), texto: 'em aberto', frente: '', estado: 'andamento' as const, estadoTs: iso(H(10)) },
+    { id: 'm3', ts: iso(H(9) - 86_400_000), texto: 'de ontem', frente: '', estado: 'feito' as const, estadoTs: iso(H(9) - 86_400_000) },
+  ];
+  const itens = concluidosDoQuadro(painel, meus, agora);
+  assert.deepEqual(itens.map((i) => [i.tipo, i.texto]), [
+    ['meu', 'organiza a fila'],
+    ['resolvido', 'Posso fechar?'],
+    ['feito', 'Apago?'],
+    ['sessao', 'mandei o acompanhamento'],
+    ['feito', 'registrei'],
+    ['feito', 'subi a correção'],
+  ]);
+  assert.equal(itens[2].resposta, 'Sim');
+  assert.equal(itens[3].sessao, 'bbbb');
+  assert.equal(itens.filter((i) => i.sessao === 'dddd').length, 1, 'sessão concluída com item não ganha a linha extra');
+  assert.equal(CONCLUIDOS_A_VISTA, 8);
+});
+
+test('mapa e linha do dia tratam aguardando e concluída', () => {
+  const painel = {
+    esperando: [],
+    sessoes: [
+      C({ sessao: 'aaaa', frente: 'alfa', estado: 'aguardando', aguarda: [{ texto: 'x', desde: iso(H(9)) }] }),
+      C({ sessao: 'bbbb', frente: 'alfa', estado: 'concluida' }),
+      C({ sessao: 'cccc', frente: 'beta', estado: 'concluida' }),
+      C({ sessao: 'dddd', frente: 'gama', estado: 'parada' }),
+      C({ sessao: 'eeee', frente: 'gama', estado: 'concluida' }),
+    ],
+  };
+  const nos = frentesDoMapa(frentes, painel);
+  const por = Object.fromEntries(nos.map((n) => [n.id, n]));
+  assert.equal(por.alfa.estado, 'aguardando');
+  assert.equal(por.beta.estado, 'concluido');
+  assert.equal(por.gama.estado, 'parado', 'uma parada no meio segura o nó em Parado');
+  assert.deepEqual(por.alfa.sessoes.map((s) => s.coluna), ['aguardando', 'concluido']);
+
+  const ev = (min: number, p: Partial<EventoMestra> & Record<string, unknown>) => E({ sessao: 'aaaa', ts: iso(H(9) + min * 60_000), ...p });
+  const eventos = [
+    ev(0, { tipo: 'inicio' }),
+    ev(30, { tipo: 'fez', origem: 'relato', estado: 'aguardando' } as any),
+    ev(60, { tipo: 'fez', origem: 'relato', estado: 'aguardando' } as any), // segue aguardando: não marca de novo
+    ev(90, { tipo: 'fazendo', origem: 'relato', estado: 'trabalhando' } as any),
+    ev(120, { tipo: 'fez', origem: 'relato', estado: 'aguardando' } as any),
+    ev(150, { tipo: 'fez', origem: 'relato', estado: 'concluida' } as any),
+  ];
+  const l = linhaDoDia(eventos, [C({ sessao: 'aaaa', estado: 'concluida' })], H(18));
+  const f = l.faixas[0];
+  assert.deepEqual(f.aguardas, [H(9, 30), H(11)]);
+  assert.deepEqual(f.blocos[0], { de: H(9), ate: H(9, 30) }, 'aguardando fecha o bloco de trabalho');
+  assert.ok(f.blocos.every((b) => b.ate <= H(11, 30)), 'concluída não deixa bloco aberto');
 });

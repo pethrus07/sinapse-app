@@ -66,7 +66,7 @@ test('mensagem editada: ignora fim de linha e espaço nas pontas', () => {
   assert.equal(mensagemEditada('Oi\n\nTudo bem?', 'Oi\n\nTudo ótimo?'), true);
 });
 
-test('quadro: pedidos em aberto em Andando (mais antigo primeiro), feitos de hoje em Parado; feito de ontem some', () => {
+test('quadro: pedidos em aberto em Andando (mais antigo primeiro), feitos de hoje em Concluído hoje; feito de ontem some', () => {
   const ps = [
     P({ id: 'a', ts: iso(H(16, 10)), estado: 'andamento' }),
     P({ id: 'b', ts: iso(H(16, 9)), estado: 'enviado' }),
@@ -77,6 +77,6 @@ test('quadro: pedidos em aberto em Andando (mais antigo primeiro), feitos de hoj
   ];
   const q = pedidosDoQuadro(ps, AGORA);
   assert.deepEqual(q.andando.map((p) => p.id), ['c', 'b', 'a']);
-  assert.deepEqual(q.parado.map((p) => p.id), ['e', 'd']);
-  assert.deepEqual(pedidosDoQuadro(undefined, AGORA), { andando: [], parado: [] });
+  assert.deepEqual(q.concluido.map((p) => p.id), ['e', 'd']);
+  assert.deepEqual(pedidosDoQuadro(undefined, AGORA), { andando: [], concluido: [] });
 });

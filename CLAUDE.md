@@ -210,6 +210,19 @@ VAULT_PATH=/caminho npm run dev   # README.md:39 — vault em outro lugar
   `/api/mestra/responder` recusa com 400 (`montarResposta` lança). Testes: `mestra.test.mjs` e e2e em `mestra.spec.ts` (relata
   pela CLI de verdade; prints `39…44-mestra-envio-*`/`mestra-permissao-*.png`). Armadilha: `execFileSync` não devolve o stderr
   de quem sai com 0; use `spawnSync` quando o aviso é o que se testa.
+  **Kanban de cinco colunas** (16/12/2026, o Pedro: "colocar o que foi concluído, o que está em espera efetiva (ação minha) e o
+  que depende de algo esperando outra coisa"): Sua ação (pedido aberto ou resposta vencida) · Andando (trabalhando, fazendo o
+  que ele respondeu, pedidos dele à mestra em aberto) · Aguardando terceiros · Parado (parou no meio: há menos de 30 min) ·
+  Concluído hoje (recolhida por padrão, faixa estreita com a contagem; a escolha fica em `localStorage`
+  `sinapse.mestra.concluidoAberto`; aberta = itens compactos, 8 à vista + "mais N"). Estados novos no `relatar.mjs`:
+  `--estado aguardando --aguarda "<quem/o quê>"` (obrigatório, repete até 5, 300 caracteres, `--fonte` opcional; `painel.mjs`
+  expõe `aguarda: [{texto, desde}]`, `desde` segue enquanto o texto se repete, outro estado limpa; não some de um dia para o
+  outro) e `--estado concluida` (terminou o que tinha). Parada/fechada há mais de 30 min sem pedido, resposta ou `aguarda` também
+  vira `concluida` (a antiga "discreta"; o critério é só o tempo). Concluído hoje junta os `feito` de hoje, os pedidos fechados
+  (com resposta no `feitoHoje`, sem resposta no `resolvidosHoje`), a sessão concluída sem item e os pedidos do Pedro feitos hoje
+  (`concluidosDoQuadro` em `mestraVistas.ts`). Cores medidas: aguardando `#8C94FF` (6,83:1), concluído `#7FA391` (6,62:1);
+  Mapa e Linha do dia tratam os dois (marca quadrada "passou a aguardar terceiros"). Colunas nunca abaixo de 180 px: em tela
+  média o quadro rola de lado, até 860 px empilha. e2e "Kanban" em `mestra.spec.ts` (prints `47…54-mestra-*.png`).
 - `e2e/tests/frentes.spec.ts` escreve numa **cópia temporária** do vault: sobe um Vite próprio na
   porta 5174 com `VAULT_PATH` (a cópia), `INDEX_OUT` (índice fora de `src/data`) e `PROJETOS_PATH`
   (as pastas reais, só leitura do git), e no fim confere que o `git status` do vault real não mudou.

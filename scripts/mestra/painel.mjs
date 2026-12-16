@@ -8,7 +8,14 @@
 //   respondidos: [mesmo formato, situacao "respondido"] o Pedro respondeu há menos de 30 min e a sessão
 //                  ainda não fechou com --resolvido: não conta como "esperando você"
 //   sessoes:    [{ sessao, nome, titulo, frente, frenteNome, conta, viva, estado, selo, agora,
-//                  agoraInteiro, feitoHoje: [{ texto, inteiro, ts, resposta?, respostaTs? }], ultimoTs, discreta }]
+//                  agoraInteiro, feitoHoje: [{ texto, inteiro, ts, resposta?, respostaTs? }], ultimoTs, discreta,
+//                  aguarda: [{ texto, inteiro?, fonte?, desde }], resolvidosHoje: [{ id, texto, inteiro, ts }] }]
+//   KANBAN (16/12/2026, o Pedro: "colocar o que foi concluído, o que está em espera efetiva e o que depende de algo
+//   esperando outra coisa"): estado ganha "aguardando" (relatar.mjs --estado aguardando --aguarda "<quem/o quê>": a
+//   sessão depende de alguém de fora; `desde` = o primeiro relato seguido que citou o mesmo texto; relato posterior
+//   com outro estado limpa) e "concluida" (relatar.mjs --estado concluida: terminou o que tinha; ou parada/fechada há
+//   mais de 30 min sem pedido, sem resposta a executar e sem `aguarda`: o que era a "discreta"). Parada = parou há
+//   menos de 30 min. `resolvidosHoje` = pedidos fechados hoje SEM resposta do Pedro (os com resposta vão no feitoHoje).
 //   (resposta = { texto, ts, entregue, entregueTs, textoEditado? }: a última de respostas.jsonl para o pedido)
 //   pedido de PERMISSÃO (hook de Notification ou sessão viva esperando aprovação): `permissao: true` e `ferramenta` (o nome
 //   da ferramenta que a sessão quer usar). Só se aprova na aba da sessão: o painel não o responde (o servidor recusa).
@@ -39,7 +46,9 @@
 //   - estado: esperando (tem precisa sem resposta ou vencido) > respondido (trabalhando) > viva (busy =
 //     trabalhando, senão parada) > último evento.
 //   - "agora": a linha do relato novo; se a sessão parou mais de 10 min depois dele, a última fala.
-//   - sessão parada (ou fechada) há mais de 30 min sem precisa = discreta.
+//   - sessão parada (ou fechada) há mais de 30 min sem precisa = discreta, e o estado vira "concluida".
+//   - "aguardando" (tem `aguarda`) vem depois do respondido e antes da viva; "concluida" do relato só cede a pedido,
+//     resposta ou à viva trabalhando DEPOIS de um evento de hook posterior ao relato (o relato sai de dentro do turno).
 import { createHash } from 'node:crypto';
 import { frenteDe, frenteFixaDaSessao, pedidoDeFora, truncar } from './nucleo.mjs';
 
@@ -70,7 +79,10 @@ const mesmoDia = (a, b) => {
   return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate();
 };
 
-const ESTADO_DO_TIPO = { fazendo: 'trabalhando', fez: 'parada', travou: 'parada', 'espera-ok': 'esperando' };
+/** Mesmo "quem/o quê" de antes? (sem diferença de caixa nem de espaço): o `desde` continua. */
+const chaveAguarda = (t) => String(t || '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+const ESTADO_DO_TIPO ={ fazendo: 'trabalhando', fez: 'parada', travou: 'parada', 'espera-ok': 'esperando' };
 
 /** "Central Alfa 02 · Pacote de hoje" -> "Pacote de hoje" (a frente já aparece no cartão). */
 export function nomeCurto(titulo) {
@@ -111,10 +123,11 @@ export function painel(mapa, eventos, vivas = [], { agora = Date.now(), resposta
   const sessoes = new Map();
   const abertos = new Map(); // id -> pedido
   const fechadosComResposta = []; // pedidos respondidos e fechados hoje: viram "feito hoje" quando o cartão (bloco) for conhecido
+  const fechadosSemResposta = []; // fechados hoje sem resposta do Pedro: "resolvidosHoje" do cartão (coluna Concluído hoje)
 
   const garantir = (chave) => {
     if (!sessoes.has(chave))
-      sessoes.set(chave, { sessao: chave, titulo: '', conta: '', frente: '', relato: null, hook: null, ultimoTs: '', feitoHoje: [], viva: null });
+      sessoes.set(chave, { sessao: chave, titulo: '', conta: '', frente: '', relato: null, hook: null, ultimoTs: '', feitoHoje: [], resolvidosHoje: [], aguarda: [], viva: null });
     return sessoes.get(chave);
   };
   const fechar = (pred) => {
@@ -140,6 +153,7 @@ export function painel(mapa, eventos, vivas = [], { agora = Date.now(), resposta
         for (const p of fechados) {
           const resp = respostaAte(p.id, evMs);
           if (resp) fechadosComResposta.push({ p, ts: ev.ts, resposta: resp.resposta, respostaTs: resp.ts });
+          else fechadosSemResposta.push({ p, ts: ev.ts });
         }
       continue;
     }
@@ -177,6 +191,18 @@ export function painel(mapa, eventos, vivas = [], { agora = Date.now(), resposta
       fechar((p) => p.sessao === chave && p.origem === 'relato-antigo');
       if (ev.estado) {
         s.relato = { ts: ev.ts, estado: ev.estado, agora: ev.agora || '', agoraInteiro: ev.agoraInteiro || '' };
+        // aguardando terceiros: o mesmo "quem/o quê" de antes mantém o `desde`; outro estado limpa
+        if (ev.estado === 'aguardando') {
+          const antes = new Map(s.aguarda.map((x) => [chaveAguarda(x.texto), x.desde]));
+          s.aguarda = (Array.isArray(ev.aguarda) ? ev.aguarda : [])
+            .filter((x) => x && typeof x.texto === 'string' && x.texto.trim())
+            .map((x) => ({
+              texto: x.texto,
+              ...(x.inteiro ? { inteiro: x.inteiro } : {}),
+              ...(x.fonte ? { fonte: x.fonte } : {}),
+              desde: antes.get(chaveAguarda(x.texto)) || ev.ts,
+            }));
+        } else s.aguarda = [];
         if (hoje)
           (ev.feito || []).forEach((t, i) => s.feitoHoje.push({ texto: t, inteiro: ev.feitoInteiro?.[i] || '', ts: ev.ts }));
         for (const p of ev.precisa || [])
@@ -184,6 +210,7 @@ export function painel(mapa, eventos, vivas = [], { agora = Date.now(), resposta
       } else {
         const curta = linhaCurta(ev.texto);
         const travou = ev.tipo === 'travou';
+        s.aguarda = [];
         s.relato = {
           ts: ev.ts,
           estado: ESTADO_DO_TIPO[ev.tipo] || 'parada',
@@ -250,6 +277,8 @@ export function painel(mapa, eventos, vivas = [], { agora = Date.now(), resposta
   for (const p of abertos.values()) p.bloco = blocoDe(p);
   for (const { p, ts, resposta, respostaTs } of fechadosComResposta)
     sessoes.get(blocoDe(p))?.feitoHoje.push({ texto: p.texto, inteiro: p.inteiro || '', ts, resposta, respostaTs });
+  for (const { p, ts } of fechadosSemResposta)
+    if (!p.permissao) sessoes.get(blocoDe(p))?.resolvidosHoje.push({ id: p.id, texto: p.texto, inteiro: p.inteiro || '', ts });
   for (const s of sessoes.values())
     if (s.sintetica) s.ultimoTs = [...abertos.values()].filter((p) => p.bloco === s.sessao).map((p) => p.ts).sort().at(-1) || '';
 
@@ -268,7 +297,8 @@ export function painel(mapa, eventos, vivas = [], { agora = Date.now(), resposta
   const lista = [];
   for (const s of sessoes.values()) {
     const ultimoMs = Date.parse(s.ultimoTs || 0) || 0;
-    if (!s.viva && !(ultimoMs && mesmoDia(ultimoMs, agora)) && !todosDa(s.sessao).length) continue;
+    // aguardando terceiros pode durar dias: segue no painel enquanto não vier outro relato
+    if (!s.viva && !(ultimoMs && mesmoDia(ultimoMs, agora)) && !todosDa(s.sessao).length && !s.aguarda.length) continue;
 
     const aguardando = pedidosDa(s.sessao);
     const respondidos = todosDa(s.sessao).length - aguardando.length;
@@ -280,12 +310,15 @@ export function painel(mapa, eventos, vivas = [], { agora = Date.now(), resposta
     } else if (respondidos) {
       estado = 'trabalhando';
       selo = 'fazendo';
-    } else if (s.viva) estado = /busy|running|working/i.test(s.viva.status) ? 'trabalhando' : 'parada';
+    } else if (s.aguarda.length) estado = 'aguardando';
+    else if (s.relato?.estado === 'concluida' && !(s.viva && /busy|running|working/i.test(s.viva.status) && s.hook && Date.parse(s.hook.ts) > Date.parse(s.relato.ts)))
+      estado = 'concluida';
+    else if (s.viva) estado = /busy|running|working/i.test(s.viva.status) ? 'trabalhando' : 'parada';
     else {
       const rMs = Date.parse(s.relato?.ts || 0) || 0;
       const hMs = Date.parse(s.hook?.ts || 0) || 0;
       if (hMs >= rMs && s.hook) estado = s.hook.tipo === 'fim' ? 'fechada' : s.hook.tipo === 'inicio' ? 'trabalhando' : 'parada';
-      else estado = s.relato?.estado === 'esperando' ? 'parada' : s.relato?.estado || 'parada';
+      else estado = ['esperando', 'aguardando'].includes(s.relato?.estado) ? 'parada' : s.relato?.estado || 'parada';
     }
 
     // "agora": o relato curto vale até a sessão parar de novo bem depois dele
@@ -306,7 +339,9 @@ export function painel(mapa, eventos, vivas = [], { agora = Date.now(), resposta
       agoraInteiro = r.agoraInteiro;
     }
 
+    // parada ou fechada há mais de 30 min sem pedido, resposta a executar nem `aguarda`: terminou o que tinha (Concluído hoje)
     const discreta = (estado === 'parada' || estado === 'fechada') && agora - ultimoMs > DISCRETA_MS;
+    if (discreta) estado = 'concluida';
     lista.push({
       sessao: s.sessao,
       nome: truncar(nomeCurto(s.titulo) || (s.sintetica ? nomeFrente(s.frente) : s.sessao.startsWith('relato-') ? 'Relatos sem sessão' : s.sessao.slice(0, 8)), 60),
@@ -320,11 +355,13 @@ export function painel(mapa, eventos, vivas = [], { agora = Date.now(), resposta
       agora: agoraTxt,
       agoraInteiro,
       feitoHoje: s.feitoHoje,
+      resolvidosHoje: s.resolvidosHoje,
+      aguarda: s.aguarda,
       ultimoTs: s.ultimoTs || '',
       discreta,
     });
   }
-  const ordem = { esperando: 0, trabalhando: 1, parada: 2, fechada: 3 };
+  const ordem = { esperando: 0, trabalhando: 1, aguardando: 2, parada: 3, fechada: 4, concluida: 5 };
   lista.sort(
     (a, b) =>
       a.discreta - b.discreta || ordem[a.estado] - ordem[b.estado] || (Date.parse(b.ultimoTs || 0) || 0) - (Date.parse(a.ultimoTs || 0) || 0),

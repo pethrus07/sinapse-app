@@ -103,7 +103,17 @@ export interface PedidoPedro {
 /** Selo do bloco: "fazendo" = fazendo o que você pediu; "nao-executada" = sua resposta ainda não foi executada. */
 export type SeloSessao = '' | 'fazendo' | 'nao-executada';
 
-export type EstadoSessao = 'trabalhando' | 'parada' | 'esperando' | 'fechada';
+/** aguardando = depende de alguém de fora (relatar.mjs --estado aguardando --aguarda); concluida = terminou o que tinha
+    (--estado concluida, ou parada/fechada há mais de 30 min sem pedido). */
+export type EstadoSessao = 'trabalhando' | 'parada' | 'esperando' | 'aguardando' | 'concluida' | 'fechada';
+
+/** O que a sessão espera de fora: quem/o quê e desde quando (o primeiro relato seguido com o mesmo texto). */
+export interface AguardaSessao {
+  texto: string;
+  inteiro?: string;
+  fonte?: string;
+  desde: string;
+}
 
 /** Um cartão do painel: sessão viva ou com atividade hoje. */
 export interface CartaoSessao {
@@ -120,6 +130,10 @@ export interface CartaoSessao {
   agoraInteiro: string;
   /** resposta/respostaTs: pedido que o Pedro respondeu e a sessão fechou (ts = hora do --resolvido). */
   feitoHoje: { texto: string; inteiro: string; ts: string; resposta?: string; respostaTs?: string }[];
+  /** Pedidos fechados hoje sem resposta do Pedro pelo painel (--resolvido da sessão ou "Já resolvi"). */
+  resolvidosHoje?: { id: string; texto: string; inteiro: string; ts: string }[];
+  /** Estado "aguardando": quem/o quê a sessão espera de fora. */
+  aguarda?: AguardaSessao[];
   ultimoTs: string;
   discreta: boolean;
 }
@@ -209,6 +223,8 @@ export const ROTULO_ESTADO: Record<EstadoSessao, string> = {
   trabalhando: 'trabalhando',
   parada: 'parada',
   esperando: 'esperando você',
+  aguardando: 'aguardando terceiros',
+  concluida: 'concluída',
   fechada: 'fechada',
 };
 

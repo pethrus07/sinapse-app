@@ -1,9 +1,11 @@
 // Uma sessão relata à mestra, em linhas curtas, para o painel "de uma olhada".
 //
-//   node relatar.mjs --frente <id> [--estado trabalhando|parada|esperando] [--agora "<1 linha>"]
+//   node relatar.mjs --frente <id> [--estado trabalhando|parada|esperando|aguardando|concluida] [--agora "<1 linha>"]
 //                    [--feito "<1 linha>"]... [--precisa "<pergunta sim/não ou OK pedido>"]...
 //                    [--fonte "<de onde veio o pedido>"]...
 //                    [--sessao <id>] [--nome "<nome da sessão>"] [--ref "card, arquivo ou commit"] [--sem-aviso]
+//   node relatar.mjs --frente <id> --estado aguardando --aguarda "<quem/o quê>" [--aguarda "..."]... [--fonte "<de onde veio>"] [--agora "<1 linha>"]
+//   node relatar.mjs --frente <id> --estado concluida [--feito "<1 linha>"]... [--agora "<1 linha>"]
 //   node relatar.mjs --para-frente <id> --origem mestra --fonte "<...>" --precisa "<...>"...   (só a mestra)
 //   node relatar.mjs --resolvido <id>[,<id>...]|tudo [--frente <id>] [--sessao <id>]
 //
@@ -25,6 +27,15 @@
 // `--precisa` (na ordem) e um `--para` para todos ou um por pedido. Pedido de envio SEM mensagem (a pergunta fala em
 // mandar/enviar/postar/publicar, ou veio `--para`) sai com aviso e o painel o marca "texto não anexado".
 //
+// KANBAN (16/12/2026): o painel tem as colunas Sua ação · Andando · Aguardando terceiros · Parado · Concluído hoje.
+//   --estado aguardando = a sessão depende de algo DE FORA (pessoa, cliente, fornecedor, outra sessão, deploy...): cada
+//   --aguarda diz quem/o quê ("fornecedor mandar o token"); obrigatório nesse estado, até 5 e até 300
+//   caracteres cada (linha cortada em 120 com o inteiro à parte). --aguarda sem --estado = aguardando. --fonte opcional: uma
+//   para todos ou uma por --aguarda (com --precisa no mesmo relato, a --fonte é dos pedidos). O cartão mostra "aguarda X ·
+//   desde HH:MM" (desde = o primeiro relato seguido com o mesmo texto). Relato posterior com outro estado limpa o aguardando.
+//   --estado concluida = terminou o que tinha, nada pendente: a sessão vai para "Concluído hoje" (não fica em Parado).
+//   Parada há mais de 30 min sem pedido também conta como concluída; "parada" é quem parou no meio.
+//
 // Cada linha passa de 120 caracteres? Corta com "…" e guarda o texto inteiro à parte (o "Mais" do
 // painel mostra). `--feito` e `--precisa` podem repetir. Com `--precisa` e sem `--estado`, o estado
 // é "esperando". Cada `precisa` ganha um id curto (impresso aqui e mostrado no painel) e fica aberto
@@ -42,8 +53,12 @@ import { join, resolve } from 'node:path';
 import { lerMapa, expandir, contaDe, dadosDaConta, nomeNoRegistro, agentesVivos, gravarEvento, truncar, pastaEstado, frenteFixaDaSessao, TIPOS_RELATO } from './nucleo.mjs';
 import { linhaCurta, idPedido } from './painel.mjs';
 
-export const ESTADOS = ['trabalhando', 'parada', 'esperando'];
-const TIPO_DO_ESTADO = { trabalhando: 'fazendo', parada: 'fez', esperando: 'espera-ok' };
+export const ESTADOS = ['trabalhando', 'parada', 'esperando', 'aguardando', 'concluida'];
+// aguardando e concluida saem como "fez" para quem lê o formato antigo (a sessão não está trabalhando)
+const TIPO_DO_ESTADO = { trabalhando: 'fazendo', parada: 'fez', esperando: 'espera-ok', aguardando: 'fez', concluida: 'fez' };
+/** --aguarda: quantos por relato e o tamanho de cada um (o inteiro; a linha do cartão corta em 120). */
+export const AGUARDA_MAX = 5;
+export const AGUARDA_TEXTO_MAX = 300;
 export const AVISO_INTERVALO_MS = 5 * 60_000;
 
 /** --chave valor; chave repetida vira lista. Flag sem valor = "true". */
@@ -107,7 +122,7 @@ export function frenteDoRelato(a, { mapa, sessao }) {
   if (!frenteDe(paraFrente)) throw new Error(`frente "${paraFrente}" não está no MESTRA.md`);
   if (a.frente && a.frente !== 'true' && a.frente !== paraFrente) throw new Error('use só --para-frente <frente> (sem --frente) quando a mestra abre o pedido em nome de outra frente');
   if (paraFrente === fixa) return { frente: paraFrente, via: '', fixa }; // é a frente da própria sessão: relato comum
-  for (const k of ['agora', 'feito', 'estado', 'tipo', 'texto', 'pede'])
+  for (const k of ['agora', 'feito', 'estado', 'aguarda', 'tipo', 'texto', 'pede'])
     if (a[k] !== undefined) throw new Error(`com --para-frente só vale --precisa (e --fonte, --ref): --${k} é da própria sessão, relate à parte, sem --para-frente`);
   if (!lista(a.precisa).length) throw new Error('--para-frente é para abrir pedido: falta --precisa');
   if (!lista(a.fonte).length) throw new Error(`--para-frente exige --fonte ${FONTE_AJUDA}`);
@@ -173,6 +188,24 @@ function mensagensDosPedidos(a, n, lerArquivo) {
   };
 }
 
+/** --aguarda (quem/o quê a sessão espera de fora) com a --fonte opcional: uma para todos ou uma por --aguarda. */
+export function aguardaDoRelato(a, { comPedidos = false } = {}) {
+  if (a.aguarda === undefined) return [];
+  const textos = lista(a.aguarda);
+  if (!textos.length) throw new Error('falta o texto em --aguarda "<quem/o quê>" (ex.: --aguarda "fornecedor mandar o token")');
+  if (textos.length > AGUARDA_MAX) throw new Error(`--aguarda: no máximo ${AGUARDA_MAX} por relato (vieram ${textos.length})`);
+  for (const t of textos)
+    if (t.replace(/\s+/g, ' ').length > AGUARDA_TEXTO_MAX) throw new Error(`--aguarda passa de ${AGUARDA_TEXTO_MAX} caracteres: diga só quem/o quê ("${truncar(t, 40)}")`);
+  const fontes = comPedidos ? [] : lista(a.fonte).map((x) => truncar(x, 120));
+  if (fontes.length > 1 && fontes.length !== textos.length)
+    throw new Error(`--fonte: use uma para todos os --aguarda ou uma por --aguarda (são ${textos.length} e ${fontes.length} fontes)`);
+  return textos.map((t, i) => {
+    const c = linhaCurta(t);
+    const fonte = fontes.length === 1 ? fontes[0] : fontes[i] || '';
+    return { texto: c.texto, ...(c.inteiro ? { inteiro: c.inteiro } : {}), ...(fonte ? { fonte } : {}) };
+  });
+}
+
 export function montarRelato(a, { mapa, conta, agora = new Date(), env = process.env, nome = '', lerArquivo = lerArquivoDaMensagem }) {
   const sessao = sessaoDoAmbiente(a, env);
   const { frente, via } = frenteDoRelato(a, { mapa, sessao });
@@ -190,7 +223,7 @@ export function montarRelato(a, { mapa, conta, agora = new Date(), env = process
   };
   const avisos = f ? [] : [`frente "${frente}" não está no MESTRA.md`];
 
-  const novo = a.estado || a.agora || a.feito || a.precisa;
+  const novo = a.estado || a.agora || a.feito || a.precisa || a.aguarda;
   if (!novo || a.tipo) {
     // formato antigo
     if (!TIPOS_RELATO.includes(a.tipo)) throw new Error('--tipo tem de ser ' + TIPOS_RELATO.join(' | ') + ' (ou use --agora/--feito/--precisa/--estado)');
@@ -203,8 +236,13 @@ export function montarRelato(a, { mapa, conta, agora = new Date(), env = process
   }
 
   const precisaTxt = lista(a.precisa);
-  const estado = a.estado && a.estado !== 'true' ? a.estado : precisaTxt.length ? 'esperando' : 'trabalhando';
+  const estado =
+    a.estado && a.estado !== 'true' ? a.estado : a.aguarda !== undefined ? 'aguardando' : precisaTxt.length ? 'esperando' : 'trabalhando';
   if (!ESTADOS.includes(estado)) throw new Error('--estado tem de ser ' + ESTADOS.join(' | '));
+  const aguarda = aguardaDoRelato(a, { comPedidos: precisaTxt.length > 0 });
+  if (estado === 'aguardando' && !aguarda.length)
+    throw new Error('--estado aguardando exige --aguarda "<quem/o quê>" (pode repetir): o cartão mostra o que a sessão espera');
+  if (estado !== 'aguardando' && aguarda.length) throw new Error(`--aguarda só vale com --estado aguardando (veio --estado ${estado})`);
   const ag = typeof a.agora === 'string' && a.agora !== 'true' ? linhaCurta(a.agora) : { texto: '' };
   const feitos = lista(a.feito).map((t) => linhaCurta(t));
   const { fontes, aviso: avisoFonte } = fontesDosPedidos(a, precisaTxt.length);
@@ -238,8 +276,9 @@ export function montarRelato(a, { mapa, conta, agora = new Date(), env = process
     feito: feitos.map((x) => x.texto),
     ...(feitos.some((x) => x.inteiro) ? { feitoInteiro: feitos.map((x) => x.inteiro || '') } : {}),
     precisa,
+    ...(aguarda.length ? { aguarda } : {}),
     // compatível com quem lê o formato antigo (estado.mjs, retrato)
-    texto: ag.texto || feitos[0]?.texto || precisa[0]?.texto || '',
+    texto: ag.texto || feitos[0]?.texto || precisa[0]?.texto || (aguarda[0] ? 'aguarda ' + aguarda[0].texto : ''),
     pede: precisa[0]?.texto || '',
     ref: a.ref || '',
     origem: 'relato',
@@ -343,6 +382,7 @@ if (direto) {
         if (a['sem-aviso'] !== 'true') console.log('  ' + (await avisar(ev, mapa)));
       } else if (ev.estado) {
         console.log(`relatado à mestra: [${ev.frente}] ${ev.estado}${ev.agora ? ' · ' + ev.agora : ''}${ev.feito.length ? ` · feito ${ev.feito.length}` : ''}`);
+        for (const x of ev.aguarda || []) console.log(`  aguarda ${x.texto}${x.fonte ? ' (fonte: ' + x.fonte + ')' : ''}`);
         for (const p of ev.precisa) console.log(`  precisa [${p.id}] ${p.texto}${notaDaMensagem(p)}   (resolver: --resolvido ${p.id})`);
         if (ev.precisa.length && a['sem-aviso'] !== 'true') console.log('  ' + (await avisar(ev, mapa)));
       } else {

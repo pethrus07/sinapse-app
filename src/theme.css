@@ -1469,8 +1469,51 @@ li.ai-alvo-ativo:hover, .ai-ativo.ai-alvo-ativo:hover { background: rgba(255,255
 .mv-vazio { color: var(--faint); font-size: 14px; margin: 4px 0 0; }
 
 /* Quadro */
-.mv-quadro { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; align-items: start; margin-bottom: 40px; }
-.mv-coluna { background: var(--panel); border-radius: 16px; padding: 18px 16px 18px; min-width: 0; }
+/* Kanban de 16/12/2026: Sua ação · Andando · Aguardando terceiros · Parado · Concluído hoje (recolhida = faixa estreita).
+   Coluna nunca fica abaixo de 180 px: se não couber, o quadro rola na horizontal; até 860 px, empilha. */
+.mv-quadro {
+  display: grid; grid-template-columns: repeat(4, minmax(180px, 1fr)) 52px; gap: 14px; align-items: start; margin-bottom: 40px;
+  overflow-x: auto; padding-bottom: 4px;
+}
+.mv-quadro.concluido-aberto { grid-template-columns: repeat(5, minmax(180px, 1fr)); }
+.mv-coluna { background: var(--panel); border-radius: 16px; padding: 18px 14px 18px; min-width: 0; }
+.mv-col-concluido.recolhida { padding: 0; align-self: stretch; min-height: 180px; }
+.mv-recolhida {
+  width: 100%; height: 100%; min-height: 180px; border: none; background: none; color: var(--soft); cursor: pointer; font: inherit;
+  display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 0; border-radius: 16px;
+}
+.mv-recolhida:hover { color: var(--ink); background: var(--panel2); }
+.mv-recolhida:focus-visible, .mv-col-alternar:focus-visible, .mv-mais-itens:focus-visible, .mv-concluido:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mv-recolhida-texto { writing-mode: vertical-rl; font-size: 14px; font-weight: 700; letter-spacing: 0.01em; white-space: nowrap; }
+.mv-col-alternar {
+  display: flex; align-items: center; gap: 9px; width: 100%; border: none; background: none; color: inherit; font: inherit; cursor: pointer; padding: 0;
+}
+.mv-col-recolher { color: var(--faint); font-size: 18px; line-height: 1; margin-left: 4px; }
+.mv-col-alternar:hover .mv-col-recolher { color: var(--ink); }
+.mv-concluidos { gap: 6px; }
+.mv-concluido {
+  width: 100%; text-align: left; border: none; cursor: pointer; font: inherit; color: var(--ink);
+  padding: 8px 10px 8px 12px; border-radius: 10px; background: var(--panel2); box-shadow: inset 3px 0 0 var(--mv-frente);
+  display: flex; flex-direction: column; gap: 3px;
+}
+.mv-concluido:hover { background: color-mix(in srgb, var(--mv-frente) 14%, var(--panel2)); }
+.mv-concluido-topo { display: flex; gap: 8px; align-items: baseline; font-size: 12px; }
+.mv-concluido-origem { color: var(--mv-frente); font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; min-width: 0; }
+.mv-concluido-hora { color: var(--soft); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.mv-concluido-texto {
+  font-size: 13px; line-height: 1.35; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.mv-concluido-resposta { font-size: 12px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mv-mais-itens {
+  margin-top: 10px; border: 1px solid var(--line); background: none; color: var(--soft); border-radius: 999px; padding: 6px 14px;
+  font: inherit; font-size: 13px; cursor: pointer; min-height: 34px;
+}
+.mv-mais-itens:hover { color: var(--ink); border-color: var(--soft); }
+.mv-aguarda { grid-column: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mv-aguarda-linha { font-size: 12px; font-weight: 600; color: #8C94FF; line-height: 1.35; overflow-wrap: anywhere; }
+.mv-aguarda-desde { color: var(--soft); font-weight: 500; }
+.mv-leg-aguarda { width: 10px; height: 10px; border-radius: 2px; background: #8C94FF; display: inline-block; }
 .mv-col-titulo { margin: 0 4px 16px; font-size: 14px; font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 9px; }
 .mv-col-conta { margin-left: auto; color: var(--faint); font-weight: 600; font-variant-numeric: tabular-nums; }
 .mv-blocos { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
@@ -1572,7 +1615,11 @@ li.ai-alvo-ativo:hover, .ai-ativo.ai-alvo-ativo:hover { background: rgba(255,255
 .mv-mais { margin-top: 8px; }
 
 @media (max-width: 860px) {
-  .mv-quadro { grid-template-columns: 1fr; gap: 16px; }
+  .mv-quadro, .mv-quadro.concluido-aberto { grid-template-columns: 1fr; gap: 16px; overflow-x: visible; }
+  .mv-col-concluido.recolhida { min-height: 0; }
+  .mv-recolhida { min-height: 48px; flex-direction: row; padding: 12px 18px; }
+  .mv-recolhida-texto { writing-mode: horizontal-tb; }
+  .mv-mais-itens { min-height: 44px; }
 }
 @media (max-width: 720px) {
   .mv-vistas { width: 100%; }
@@ -1602,6 +1649,7 @@ li.ai-alvo-ativo:hover, .ai-ativo.ai-alvo-ativo:hover { background: rgba(255,255
 .mv-feito-texto { margin: 0; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
 .mv-feito-hora { color: var(--faint); font-variant-numeric: tabular-nums; margin-right: 10px; }
 .mv-feito-meta { margin: 0; padding-left: 50px; }
+.mv-gav-sec[data-testid="mv-gav-aguarda"] .mv-feito-meta { padding-left: 0; }
 
 /* Frente fixa e origem do pedido (16/12/2026): selo "pela mestra" no bloco e "de onde veio" na gaveta.
    Cores só do tema (--soft #A9B0C2 sobre os fundos escuros: ≥ 6,5:1). */
@@ -1709,3 +1757,88 @@ li.ai-alvo-ativo:hover, .ai-ativo.ai-alvo-ativo:hover { background: rgba(255,255
 .mv-selo-pedido-enviado, .mv-selo-pedido-recebido { color: var(--soft); }
 .mv-selo-pedido-andamento { color: #4CC38A; }
 .mv-selo-pedido-feito { color: var(--soft); }
+
+/* Menu lateral (16/12/2026, pedidos do Pedro: "recolher barra lateral, um botão"; depois "melhor subdivisão no menu
+   encolhido, ícones melhores para todos os itens e as divisões bonitinhas"). Grupos com rótulo (aberta) ou filete
+   (recolhida); ícones em traço (IconesMenu.tsx); recolhida = trilho de 60 px, nome no title; escolha no localStorage. */
+.app { transition: grid-template-columns .16s ease; }
+.lateral-topo { display: flex; align-items: center; justify-content: space-between; padding-right: 10px; }
+.lateral-topo .brand { min-width: 0; }
+.lateral-botao {
+  width: 32px; height: 32px; display: grid; place-items: center; flex-shrink: 0;
+  border: none; border-radius: 8px; background: transparent; color: var(--soft); cursor: pointer;
+}
+.lateral-botao:hover { background: var(--panel2); color: var(--ink); }
+.lateral-botao:focus-visible, .nav-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lateral-acoes { display: none; }
+.nav-grupo { display: flex; flex-direction: column; gap: 2px; }
+.nav-grupo + .nav-grupo { margin-top: 6px; }
+.nav-grupo .nav-label { padding: 10px 10px 4px; }
+.nav-item .nav-ico { width: 20px; height: 20px; display: grid; place-items: center; flex-shrink: 0; color: var(--faint); transition: color .12s; }
+.nav-item:hover .nav-ico { color: var(--soft); }
+.nav-item.active { position: relative; }
+.nav-item.active .nav-ico { color: var(--accent); }
+.nav-item.active::before {
+  content: ''; position: absolute; left: -10px; top: 7px; bottom: 7px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent);
+}
+button.nav-item { border: none; background: transparent; font: inherit; text-align: left; }
+
+/* recolhida */
+.app.lateral-recolhida { grid-template-columns: 60px 1fr; }
+.lateral-recolhida .lateral-topo { flex-direction: column; padding: 12px 0 6px; gap: 6px; }
+.lateral-recolhida .brand { padding: 0; }
+.lateral-recolhida .brand-textos, .lateral-recolhida .search, .lateral-recolhida .newnote, .lateral-recolhida .stats,
+.lateral-recolhida .nav-label, .lateral-recolhida .nav-text, .lateral-recolhida .nav-count { display: none; }
+.lateral-recolhida .brand-mark { font-size: 22px; }
+.lateral-recolhida .lateral-acoes { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 0 8px; border-bottom: 1px solid var(--line); margin: 0 10px; }
+.lateral-recolhida .nav-nova .nav-ico { color: var(--accent); }
+.lateral-recolhida .nav { padding: 8px 8px 12px; align-items: center; }
+.lateral-recolhida .nav-grupo { align-items: center; width: 100%; }
+.lateral-recolhida .nav-grupo + .nav-grupo { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.lateral-recolhida .nav-item { justify-content: center; padding: 0; width: 40px; height: 40px; }
+.lateral-recolhida .nav-item.active::before { left: -10px; }
+
+/* áreas: ícone num quadrado na cor da área, contagem discreta em pílula (16/12/2026, "os das áreas mais bonitinhos") */
+.nav-ico-area {
+  width: 24px !important; height: 24px !important; border-radius: 7px;
+  color: var(--area) !important; background: color-mix(in srgb, var(--area) 16%, transparent);
+}
+.nav-item.nav-area.active .nav-ico-area { background: color-mix(in srgb, var(--area) 28%, transparent); }
+.nav-item.nav-area.active::before { background: var(--area); }
+.nav-count {
+  min-width: 26px; padding: 1px 7px; border-radius: 10px; text-align: center;
+  background: var(--panel2); font-variant-numeric: tabular-nums;
+}
+/* recolhida: ícones maiores e mais visíveis, áreas aparecem como quadradinhos coloridos */
+.lateral-recolhida .nav-item { width: 44px; height: 44px; border-radius: 10px; }
+.lateral-recolhida .nav-item .nav-ico { width: 24px; height: 24px; color: var(--soft); }
+.lateral-recolhida .nav-item .icone-menu { width: 22px; height: 22px; }
+.lateral-recolhida .nav-item:hover .nav-ico { color: var(--ink); }
+.lateral-recolhida .nav-item.active { background: rgba(44,212,192,0.14); }
+.lateral-recolhida .nav-item.active .nav-ico { color: var(--accent); }
+.lateral-recolhida .nav-area { display: flex !important; }
+.lateral-recolhida .nav-area .nav-ico-area { width: 30px !important; height: 30px !important; color: var(--area) !important; }
+.lateral-recolhida .nav-area .icone-menu { width: 18px; height: 18px; }
+.lateral-recolhida .nav-area.active { background: transparent; }
+.lateral-recolhida .nav-area.active .nav-ico-area { box-shadow: 0 0 0 2px var(--area); }
+.lateral-dica {
+  position: fixed; left: 66px; transform: translateY(-50%); z-index: 50; pointer-events: none;
+  padding: 6px 10px; border-radius: 8px; white-space: nowrap;
+  background: var(--ink); color: var(--bg, #0C0E14); font-size: 13px; font-weight: 600;
+  box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+}
+.lateral-dica::before {
+  content: ''; position: absolute; left: -5px; top: 50%; transform: translateY(-50%);
+  border: 5px solid transparent; border-left: none; border-right-color: var(--ink);
+}
+
+/* celular: a faixa de cima continua como era (sem botão de recolher, sem grupos) */
+@media (max-width: 720px) {
+  .lateral-botao, .lateral-acoes, .nav-grupo .nav-label { display: none !important; }
+  .app.lateral-recolhida { grid-template-columns: 1fr; }
+  .lateral-recolhida .brand-textos, .lateral-recolhida .nav-text { display: revert; }
+  .nav-grupo { flex-direction: row; gap: 4px; }
+  .nav-grupo + .nav-grupo { margin-top: 0; padding-top: 0; border-top: none; }
+  .nav-grupo-areas { display: none; }
+  .nav-item.active::before { display: none; }
+}

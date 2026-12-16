@@ -92,8 +92,9 @@ test('API: eventos de 7 dias, vivas falsas e painel de uma olhada', async ({ req
   expect(porId[uuidDona.slice(0, 8)].estado).toBe('esperando')
   expect(porId[uuidDona.slice(0, 8)].feitoHoje).toHaveLength(2)
   expect(porId.dddddddd.discreta).toBe(true)
+  expect(porId.dddddddd.estado).toBe('concluida') // parada há 2 h sem pedido: terminou o que tinha
   expect(porId.ffffffff).toMatchObject({ estado: 'esperando', selo: 'nao-executada' })
-  expect(porId['99999999'].estado).toBe('parada')
+  expect(porId['99999999'].estado).toBe('concluida') // respondido e fechado, parada há mais de 30 min
   expect(porId['99999999'].feitoHoje).toEqual([expect.objectContaining({ texto: 'pedido feito falso', resposta: 'Sim, falso' })])
 })
 
@@ -124,7 +125,7 @@ test('API: abrir valida a entrada e só aceita JSON de origem local', async ({ r
 })
 
 
-test('Quadro (padrão): três colunas, blocos curtos, gaveta com pedidos, abrir simulado e resolver', async ({ page }) => {
+test('Quadro (padrão): cinco colunas (Concluído hoje recolhida), blocos curtos, gaveta com pedidos, abrir simulado e resolver', async ({ page }) => {
   const erros: string[] = []
   page.on('pageerror', (e) => erros.push(String(e)))
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -138,18 +139,27 @@ test('Quadro (padrão): três colunas, blocos curtos, gaveta com pedidos, abrir 
   const colEsp = page.getByTestId('mv-coluna-esperando')
   const colAnd = page.getByTestId('mv-coluna-andando')
   const colPar = page.getByTestId('mv-coluna-parado')
+  const colCon = page.getByTestId('mv-coluna-concluido')
+  // as colunas na ordem do kanban
+  expect(await page.locator('[data-testid^="mv-coluna-"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-testid')))).toEqual(
+    ['esperando', 'andando', 'aguardando', 'parado', 'concluido'].map((c) => 'mv-coluna-' + c),
+  )
+  await expect(colEsp.locator('.mv-col-titulo')).toContainText('Sua ação')
   await expect(colEsp.getByTestId('mv-bloco')).toHaveCount(3)
   await expect(colAnd.getByTestId('mv-bloco')).toHaveCount(1)
   await expect(colAnd).toContainText('Sessão falsa E')
-  await expect(colPar.getByTestId('mv-bloco').filter({ hasText: 'Sessão falsa D' })).toHaveCount(1)
+  // D parou há 2 h sem pedido e G fechou o pedido: terminaram, saem de Parado para Concluído hoje (recolhida por padrão)
+  await expect(colPar.getByTestId('mv-bloco')).toHaveCount(0)
+  await expect(colCon).toHaveAttribute('data-aberta', 'nao')
+  await expect(colCon.getByTestId('mv-concluido')).toHaveCount(0)
+  await expect(colCon.getByTestId('mv-concluido-alternar')).toHaveText(/^Concluído hoje · \d+$/)
+  await expect(page.locator('.mv-head .fr-leitura')).toHaveText(/^3 esperando você · 1 andando · \d+ concluídos hoje$/)
   // resposta não executada em 30 min: volta para Esperando, por último, com selo e âmbar mais fraco
   const blocoF = colEsp.getByTestId('mv-bloco').last()
   await expect(blocoF).toContainText('Sessão falsa F')
   await expect(blocoF).toHaveAttribute('data-selo', 'nao-executada')
   await expect(blocoF.getByTestId('mv-selo')).toHaveText('sua resposta ainda não foi executada')
   expect(await blocoF.locator('.mv-numero').evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(168, 136, 92)')
-  // respondido e fechado: regra normal (Parado)
-  await expect(colPar.getByTestId('mv-bloco').filter({ hasText: 'Sessão falsa G' })).toHaveCount(1)
   // o bloco mostra só frente, nome e o número de pedidos: nada do texto do pedido nem do "agora"
   const blocoA = colEsp.getByTestId('mv-bloco').filter({ hasText: 'Sessão falsa A' })
   await expect(blocoA.locator('.mv-numero')).toHaveText('1')
@@ -203,8 +213,20 @@ test('Quadro (padrão): três colunas, blocos curtos, gaveta com pedidos, abrir 
   await page.screenshot({ path: `${SHOTS}/28-mestra-vencido.png` })
   await page.keyboard.press('Escape')
 
-  // gaveta da G: o pedido fechado entra no "feito hoje" com a hora e a resposta dada
-  await colPar.getByTestId('mv-bloco').filter({ hasText: 'Sessão falsa G' }).click()
+  // Concluído hoje abre com um clique (a escolha fica no localStorage e volta depois de recarregar)
+  await colCon.getByTestId('mv-concluido-alternar').click()
+  await expect(colCon).toHaveAttribute('data-aberta', 'sim')
+  expect(await page.evaluate(() => localStorage.getItem('sinapse.mestra.concluidoAberto'))).toBe('1')
+  await expect(colCon.getByTestId('mv-concluido').filter({ hasText: 'fala antiga falsa' })).toHaveCount(1) // D: sessão concluída sem item
+  await expect(colCon.getByTestId('mv-concluido').filter({ hasText: 'li o pacote falso' })).toHaveCount(1)
+  await page.reload()
+  await expect(colCon).toHaveAttribute('data-aberta', 'sim')
+  await page.screenshot({ path: `${SHOTS}/47-mestra-quadro-concluido-aberto.png`, fullPage: true })
+
+  // gaveta da G (pelo item dela no Concluído hoje): o pedido fechado entra no "feito hoje" com a hora e a resposta dada
+  const itemG = colCon.getByTestId('mv-concluido').filter({ hasText: 'pedido feito falso' })
+  await expect(itemG).toContainText('você: Sim, falso')
+  await itemG.click()
   await expect(gaveta.getByTestId('espera-ok')).toHaveCount(0)
   const feito = gaveta.getByTestId('mv-feito')
   await expect(feito).toHaveCount(1)
@@ -833,4 +855,110 @@ test('celular: o botão Pedir à mestra é compacto e a gaveta abre sem rolar de
   expect(await gaveta.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
   await expect(gaveta.getByTestId('pedidos-pedro').getByTestId('pedido-pedro').first()).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/46-mestra-pedir-celular-gaveta.png` })
+})
+
+/* ---------- Kanban (16/12/2026): Aguardando terceiros e Concluído hoje ---------- */
+
+test('Kanban: sessão aguardando terceiros mostra o quê e desde quando; concluída e feitos vão para Concluído hoje (recolhida; abre com 8 + mais N)', async ({ page }) => {
+  const erros: string[] = []
+  page.on('pageerror', (e) => erros.push(String(e)))
+  const [a, b] = frentes.filter((f) => f.dona)
+  const reais = frentes.filter((f) => f.id !== 'sem-frente' && f.id !== a.id && f.id !== b.id)
+  const livre = reais.find((f) => !f.dona) || reais.at(-1)!
+  const H = SESS('5') // K: aguardando terceiros
+  const I = SESS('4') // L: concluída, com 10 feitos
+  let r = rodar('relatar.mjs', ['--frente', livre.id, '--sessao', H, '--nome', 'Sessão falsa K', '--estado', 'aguardando', '--aguarda', 'fornecedor falso mandar o token', '--fonte', 'CARD-FALSO-1', '--agora', 'parada até o token falso'])
+  expect(r.status, r.err).toBe(0)
+  expect(r.out).toContain('aguarda fornecedor falso mandar o token')
+  const recusa = rodar('relatar.mjs', ['--frente', livre.id, '--sessao', H, '--estado', 'aguardando', '--agora', 'sem dizer o quê'])
+  expect(recusa.status).toBe(1)
+  expect(recusa.err).toContain('exige --aguarda')
+  const feitos = Array.from({ length: 10 }, (_, i) => ['--feito', `item falso ${i + 1}`]).flat()
+  r = rodar('relatar.mjs', ['--frente', livre.id, '--sessao', I, '--nome', 'Sessão falsa L', '--estado', 'concluida', ...feitos, '--agora', 'mandei o acompanhamento falso'])
+  expect(r.status, r.err).toBe(0)
+
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/#/frentes/sessoes')
+  const colAgu = page.getByTestId('mv-coluna-aguardando')
+  const colCon = page.getByTestId('mv-coluna-concluido')
+  const blocoH = colAgu.getByTestId('mv-bloco').filter({ hasText: 'Sessão falsa K' })
+  await expect(blocoH).toHaveCount(1)
+  await expect(blocoH.getByTestId('mv-aguarda')).toHaveText(/^aguarda fornecedor falso mandar o token · desde \d\d:\d\d$/)
+  expect(await blocoH.locator('.mv-aguarda-linha').evaluate((el) => getComputedStyle(el).color)).toBe('rgb(140, 148, 255)')
+  await expect(blocoH.locator('svg[aria-label="aguardando terceiros"]')).toHaveCount(1)
+  await expect(page.locator('.mv-head .fr-leitura')).toContainText('1 aguardando terceiros')
+  // a concluída não fica em Parado nem em Andando: só no Concluído hoje, que vem recolhido
+  await expect(page.getByTestId('mv-bloco').filter({ hasText: 'Sessão falsa L' })).toHaveCount(0)
+  await expect(colCon).toHaveAttribute('data-aberta', 'nao')
+  await expect(colCon.getByTestId('mv-concluido')).toHaveCount(0)
+  expect((await colCon.boundingBox())!.width).toBeLessThan(80) // faixa estreita
+  expect(await page.getByTestId('mv-quadro').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await page.screenshot({ path: `${SHOTS}/48-mestra-kanban-recolhido.png`, fullPage: true })
+
+  // abre: 8 à vista, o mais recente primeiro, e "mais N" mostra o resto
+  await colCon.getByTestId('mv-concluido-alternar').click()
+  await expect(colCon).toHaveAttribute('data-aberta', 'sim')
+  const total = Number(await colCon.locator('.mv-col-conta').textContent())
+  expect(total).toBeGreaterThanOrEqual(11)
+  const itens = colCon.getByTestId('mv-concluido')
+  await expect(itens).toHaveCount(8)
+  await expect(itens.first()).toContainText('item falso')
+  await expect(colCon.getByTestId('mv-concluido-mais')).toHaveText(`mais ${total - 8}`)
+  expect(await page.getByTestId('mv-quadro').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await page.screenshot({ path: `${SHOTS}/49-mestra-kanban-concluido.png`, fullPage: true })
+  await colCon.getByTestId('mv-concluido-mais').click()
+  await expect(itens).toHaveCount(total)
+  // recolhe de novo e a escolha fica gravada
+  await colCon.getByTestId('mv-concluido-alternar').click()
+  await expect(colCon).toHaveAttribute('data-aberta', 'nao')
+  expect(await page.evaluate(() => localStorage.getItem('sinapse.mestra.concluidoAberto'))).toBe('0')
+
+  // gaveta da K: o que aguarda, desde quando e de onde veio
+  await blocoH.click()
+  const gav = page.getByTestId('mv-gav-aguarda')
+  await expect(gav).toContainText('aguarda fornecedor falso mandar o token')
+  await expect(gav).toContainText(/desde \d\d:\d\d · de onde veio: CARD-FALSO-1/)
+  await page.screenshot({ path: `${SHOTS}/50-mestra-gaveta-aguarda.png` })
+  await page.keyboard.press('Escape')
+
+  // Mapa: a frente só com K (aguardando) e L (concluída) fica na cor do aguardando
+  await page.goto('/#/frentes/sessoes/mapa')
+  const no = page.locator(`[data-testid="mv-no"][aria-label^="${livre.nome}:"]`)
+  await expect(no).toHaveAttribute('data-estado', 'aguardando')
+  expect(await no.locator('.mv-no-circ').getAttribute('fill')).toBe('#8C94FF')
+  await page.screenshot({ path: `${SHOTS}/51-mestra-mapa-aguarda.png`, fullPage: true })
+  // Linha do dia: a marca de "passou a aguardar terceiros"
+  await page.goto('/#/frentes/sessoes/linha')
+  const faixaH = page.getByTestId('mv-faixa').filter({ has: page.locator('title', { hasText: 'Sessão falsa K' }) })
+  await expect(faixaH.getByTestId('mv-aguardou')).toHaveCount(1)
+  await page.screenshot({ path: `${SHOTS}/52-mestra-linha-aguarda.png`, fullPage: true })
+
+  // tela média: as cinco colunas não quebram (cabem ou o quadro rola de lado, nunca abaixo de 180 px)
+  await page.setViewportSize({ width: 1100, height: 800 })
+  await page.goto('/#/frentes/sessoes')
+  await page.evaluate(() => localStorage.setItem('sinapse.mestra.concluidoAberto', '1'))
+  await page.reload()
+  for (const c of ['esperando', 'andando', 'aguardando', 'parado', 'concluido'])
+    expect((await page.getByTestId(`mv-coluna-${c}`).boundingBox())!.width).toBeGreaterThanOrEqual(179)
+  expect(await page.locator('.pad-scroll').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await page.screenshot({ path: `${SHOTS}/53-mestra-kanban-1100.png`, fullPage: true })
+  // celular: empilha e o Concluído recolhido vira uma barra
+  await page.evaluate(() => localStorage.removeItem('sinapse.mestra.concluidoAberto'))
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.reload()
+  await expect(colCon).toHaveAttribute('data-aberta', 'nao')
+  expect(await page.locator('.pad-scroll').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await colCon.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: `${SHOTS}/54-mestra-kanban-celular.png`, fullPage: true })
+
+  // relato novo de trabalho: K sai de Aguardando e L sai de Concluído
+  await page.setViewportSize({ width: 1440, height: 900 })
+  expect(rodar('relatar.mjs', ['--frente', livre.id, '--sessao', H, '--estado', 'trabalhando', '--agora', 'o token falso chegou']).status).toBe(0)
+  expect(rodar('relatar.mjs', ['--frente', livre.id, '--sessao', I, '--estado', 'trabalhando', '--agora', 'tarefa nova falsa']).status).toBe(0)
+  await page.reload()
+  await expect(colAgu.getByTestId('mv-bloco')).toHaveCount(0)
+  const colAnd = page.getByTestId('mv-coluna-andando')
+  await expect(colAnd.getByTestId('mv-bloco').filter({ hasText: 'Sessão falsa K' })).toHaveCount(1)
+  await expect(colAnd.getByTestId('mv-bloco').filter({ hasText: 'Sessão falsa L' })).toHaveCount(1)
+  expect(erros).toEqual([])
 })

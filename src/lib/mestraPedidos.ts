@@ -49,15 +49,15 @@ export function pedidosVisiveis(pedidos: PedidoPedro[] | undefined, agora = Date
 /**
  * Os pedidos do Pedro como cartões do Quadro (pedido do Pedro, 16/12/2026: "os pedidos que faço à mestra devem entrar
  * na visualização também, no quadro"). Em aberto (enviado, recebido, em andamento) vão para Andando, o mais antigo
- * primeiro; feitos hoje vão para Parado, o mais recente primeiro. Nada vai para "Esperando você": pedido do Pedro
- * espera a mestra, não ele.
+ * primeiro; feitos hoje vão para Concluído hoje (kanban de 16/12/2026), o mais recente primeiro. Nada vai para "Sua
+ * ação": pedido do Pedro espera a mestra, não ele.
  */
-export function pedidosDoQuadro(pedidos: PedidoPedro[] | undefined, agora = Date.now()): { andando: PedidoPedro[]; parado: PedidoPedro[] } {
+export function pedidosDoQuadro(pedidos: PedidoPedro[] | undefined, agora = Date.now()): { andando: PedidoPedro[]; concluido: PedidoPedro[] } {
   const vis = pedidosVisiveis(pedidos, agora);
   const quando = (p: PedidoPedro) => Date.parse(p.estadoTs || p.ts) || 0;
   return {
     andando: vis.filter((p) => p.estado !== 'feito').sort((a, b) => Date.parse(a.ts) - Date.parse(b.ts)),
-    parado: vis.filter((p) => p.estado === 'feito').sort((a, b) => quando(b) - quando(a)),
+    concluido: vis.filter((p) => p.estado === 'feito' && mesmoDia(quando(p), agora)).sort((a, b) => quando(b) - quando(a)),
   };
 }
 

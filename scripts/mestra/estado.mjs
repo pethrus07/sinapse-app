@@ -60,6 +60,7 @@ export function textoPainel(p, pedidos = []) {
     const feito = s.feitoHoje.length ? ` · feito hoje: ${s.feitoHoje.length}` : '';
     l.push(`${s.discreta ? '  ' : ''}${s.estado.padEnd(11)} ${s.frenteNome} · ${s.nome}${feito}  (${quando(s.ultimoTs)})`);
     if (s.agora && !s.discreta) l.push(`            ${s.agora}`);
+    for (const x of s.aguarda || []) l.push(`            aguarda ${x.texto} · desde ${quando(x.desde)}`);
   }
   return l.join('\n');
 }

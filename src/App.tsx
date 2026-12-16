@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import notesData from './data/notes.json';
 import graphData from './data/graph.json';
@@ -29,6 +29,7 @@ import { acaoFinanceiro, salvarAion, buscarIndice, buscarVersao, classificarFina
 import { corpoDaDaily, normalizar } from './lib/agenda';
 import { normalizarFin } from './lib/financeiro';
 import { areaLabel, colorForArea } from './lib/colors';
+import { ICONE_DA_AREA, Icone, semEmoji, type IconeMenu } from './components/IconesMenu';
 
 const AION_VAZIO: Aion = { mercado: null, observacao: null, regra: null, metas: null, estudo: null, trilha: { nota: '', rel: '', blocos: [] }, chaves: { brapi: false, coingecko: false }, erros: [] };
 function normalizarAion(a?: Partial<Aion> | null): Aion {
@@ -97,9 +98,71 @@ function StatsPanel({ stats }: { stats: Stats }) {
   );
 }
 
+/** Menu lateral em grupos. `rotas` = os route.type que acendem o item. */
+const GRUPOS_MENU: { rotulo: string; itens: { href: string; rotulo: string; icone: IconeMenu; rotas: string[] }[] }[] = [
+  {
+    rotulo: 'Dia a dia',
+    itens: [
+      { href: '#/frentes', rotulo: 'Frentes', icone: 'frentes', rotas: ['frentes'] },
+      { href: '#/agenda', rotulo: 'Agenda', icone: 'agenda', rotas: ['agenda'] },
+      { href: '#/planejamento', rotulo: 'Planejamento', icone: 'planejamento', rotas: ['planejamento'] },
+      { href: '#/panorama', rotulo: 'Panorama', icone: 'panorama', rotas: ['panorama'] },
+    ],
+  },
+  {
+    rotulo: 'Trabalho',
+    itens: [
+      { href: '#/projetos', rotulo: 'Projetos', icone: 'projetos', rotas: ['projetos'] },
+      { href: '#/clientes', rotulo: 'Clientes', icone: 'clientes', rotas: ['clientes'] },
+    ],
+  },
+  {
+    rotulo: 'Dinheiro',
+    itens: [
+      { href: '#/financeiro', rotulo: 'Métis', icone: 'metis', rotas: ['financeiro'] },
+      { href: '#/aion', rotulo: 'Aion', icone: 'aion', rotas: ['aion'] },
+    ],
+  },
+  {
+    rotulo: 'Conhecimento',
+    itens: [
+      { href: '#/', rotulo: 'Roadmap', icone: 'roadmap', rotas: ['roadmap'] },
+      { href: '#/arvore', rotulo: 'Árvore', icone: 'arvore', rotas: ['arvore'] },
+      { href: '#/grafo', rotulo: 'Grafo', icone: 'grafo', rotas: ['graph'] },
+      { href: '#/skills', rotulo: 'Skill Tree', icone: 'skills', rotas: ['skills'] },
+    ],
+  },
+];
+
 export default function App() {
   const route = useRoute();
   const [query, setQuery] = useState('');
+  const campoBusca = useRef<HTMLInputElement>(null);
+  // dica da barra recolhida: o nome do item ao lado do ícone (o title do navegador demora e é pequeno; o
+  // overflow do menu cortaria um ::after, então a dica é fixa na tela)
+  const [dica, setDica] = useState<{ texto: string; y: number } | null>(null);
+  function mostrarDica(e: React.MouseEvent | React.FocusEvent) {
+    if (!recolhida) return;
+    const alvo = (e.target as HTMLElement).closest<HTMLElement>('[data-rotulo]');
+    if (!alvo) return setDica(null);
+    const r = alvo.getBoundingClientRect();
+    setDica({ texto: alvo.dataset.rotulo || '', y: r.top + r.height / 2 });
+  }
+  // barra lateral recolhida (pedido do Pedro, 16/12/2026: "recolher barra lateral, um botão"); lembrada no navegador
+  const [recolhida, setRecolhida] = useState(() => {
+    try {
+      return localStorage.getItem('sinapse.lateral') === 'recolhida';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem('sinapse.lateral', recolhida ? 'recolhida' : 'aberta');
+    } catch {
+      /* navegador sem localStorage: só não lembra */
+    }
+  }, [recolhida]);
   const [notes, setNotes] = useState(notesData as unknown as Note[]);
   const [graph, setGraph] = useState(graphData as unknown as GraphData);
   const [stats, setStats] = useState(statsData as unknown as Stats);
@@ -319,72 +382,102 @@ export default function App() {
   }
 
   return (
-    <div className="app">
-      <aside className="sidebar">
-        <div className="brand">
-          <span className="brand-mark">🧠</span>
-          <div>
-            <div className="brand-name">Sinapse</div>
-            <div className="brand-sub">segundo cérebro · v1</div>
+    <div className={'app' + (recolhida ? ' lateral-recolhida' : '')}>
+      <aside className="sidebar" onMouseOver={mostrarDica} onFocus={mostrarDica} onMouseLeave={() => setDica(null)} onBlur={() => setDica(null)}>
+        <div className="lateral-topo">
+          <div className="brand">
+            <span className="brand-mark">🧠</span>
+            <div className="brand-textos">
+              <div className="brand-name">Sinapse</div>
+              <div className="brand-sub">segundo cérebro · v1</div>
+            </div>
           </div>
+          <button
+            type="button"
+            className="lateral-botao"
+            onClick={() => setRecolhida((r) => !r)}
+            aria-label={recolhida ? 'Abrir a barra lateral' : 'Recolher a barra lateral'}
+            aria-expanded={!recolhida}
+            title={recolhida ? 'Abrir a barra lateral' : 'Recolher a barra lateral'}
+            data-testid="lateral-botao"
+          >
+            <Icone nome={recolhida ? 'abrir' : 'recolher'} />
+          </button>
         </div>
         <div className="search">
-          <input placeholder="Buscar…" value={query} onChange={(e) => onSearchChange(e.target.value)} />
+          <input ref={campoBusca} placeholder="Buscar…" value={query} onChange={(e) => onSearchChange(e.target.value)} />
         </div>
         <div className="newnote">
           <button onClick={() => go('/nova')}>＋ Nova nota</button>
         </div>
-        <nav className="nav">
-          <a className={'nav-item' + (route.type === 'roadmap' ? ' active' : '')} href="#/">
-            <span className="nav-text">🗺️ Roadmap</span>
-          </a>
-          <a className={'nav-item' + (route.type === 'frentes' ? ' active' : '')} href="#/frentes">
-            <span className="nav-text">🎯 Frentes</span>
-          </a>
-          <a className={'nav-item' + (route.type === 'agenda' ? ' active' : '')} href="#/agenda">
-            <span className="nav-text">🗓️ Agenda</span>
-          </a>
-          <a className={'nav-item' + (route.type === 'planejamento' ? ' active' : '')} href="#/planejamento">
-            <span className="nav-text">🧩 Planejamento</span>
-          </a>
-          <a className={'nav-item' + (route.type === 'financeiro' ? ' active' : '')} href="#/financeiro">
-            <span className="nav-text">💰 Métis</span>
-          </a>
-          <a className={'nav-item' + (route.type === 'aion' ? ' active' : '')} href="#/aion">
-            <span className="nav-text">⏳ Aion</span>
-          </a>
-          <a className={'nav-item' + (route.type === 'projetos' ? ' active' : '')} href="#/projetos">
-            <span className="nav-text">🚀 Projetos</span>
-          </a>
-          <a className={'nav-item' + (route.type === 'clientes' ? ' active' : '')} href="#/clientes">
-            <span className="nav-text">🤝 Clientes</span>
-          </a>
-          <a className={'nav-item' + (route.type === 'panorama' ? ' active' : '')} href="#/panorama">
-            <span className="nav-text">🧭 Panorama</span>
-          </a>
-          <a className={'nav-item' + (route.type === 'arvore' ? ' active' : '')} href="#/arvore">
-            <span className="nav-text">🌳 Árvore</span>
-          </a>
-          <a className={'nav-item' + (route.type === 'graph' ? ' active' : '')} href="#/grafo">
-            <span className="nav-text">🕸️ Grafo</span>
-          </a>
-          <a className={'nav-item' + (route.type === 'skills' ? ' active' : '')} href="#/skills">
-            <span className="nav-text">🌟 Skill Tree</span>
-          </a>
-          <div className="nav-label">Áreas</div>
-          {areas.map(([area, count]) => (
-            <a
-              key={area}
-              className={'nav-item' + (route.type === 'area' && route.arg === area ? ' active' : '')}
-              href={'#/area/' + encodeURIComponent(area)}
-            >
-              <span className="dot" style={{ background: colorForArea(area) }} />
-              <span className="nav-text">{areaLabel(area)}</span>
-              <span className="nav-count">{count}</span>
-            </a>
+        {/* barra recolhida: busca e nova nota viram ícones (a busca abre a barra e põe o cursor no campo) */}
+        <div className="lateral-acoes">
+          <button
+            type="button"
+            className="nav-item"
+            data-rotulo="Buscar"
+            aria-label="Buscar"
+            onClick={() => {
+              setRecolhida(false);
+              setTimeout(() => campoBusca.current?.focus(), 0);
+            }}
+          >
+            <span className="nav-ico"><Icone nome="busca" /></span>
+          </button>
+          <button type="button" className="nav-item nav-nova" data-rotulo="Nova nota" aria-label="Nova nota" onClick={() => go('/nova')}>
+            <span className="nav-ico"><Icone nome="nova" /></span>
+          </button>
+        </div>
+        <nav className="nav" aria-label="Menu">
+          {GRUPOS_MENU.map((g) => (
+            <div className="nav-grupo" key={g.rotulo} role="group" aria-label={g.rotulo}>
+              <div className="nav-label">{g.rotulo}</div>
+              {g.itens.map((i) => {
+                const ativo = i.rotas.includes(route.type);
+                return (
+                  <a
+                    key={i.href}
+                    className={'nav-item' + (ativo ? ' active' : '')}
+                    href={i.href}
+                    data-rotulo={i.rotulo}
+                    aria-current={ativo ? 'page' : undefined}
+                  >
+                    <span className="nav-ico"><Icone nome={i.icone} /></span>
+                    <span className="nav-text">{i.rotulo}</span>
+                  </a>
+                );
+              })}
+            </div>
           ))}
+          <div className="nav-grupo nav-grupo-areas" role="group" aria-label="Áreas">
+            <div className="nav-label">Áreas</div>
+            {areas.map(([area, count]) => {
+              const nome = semEmoji(areaLabel(area));
+              const ativo = route.type === 'area' && route.arg === area;
+              return (
+                <a
+                  key={area}
+                  className={'nav-item nav-area' + (ativo ? ' active' : '')}
+                  href={'#/area/' + encodeURIComponent(area)}
+                  data-rotulo={`${nome} · ${count}`}
+                  aria-label={`${nome}, ${count} notas`}
+                  aria-current={ativo ? 'page' : undefined}
+                  style={{ ['--area' as string]: colorForArea(area) }}
+                >
+                  <span className="nav-ico nav-ico-area"><Icone nome={ICONE_DA_AREA[area?.toLowerCase()] || 'areas'} tamanho={16} /></span>
+                  <span className="nav-text">{nome}</span>
+                  <span className="nav-count">{count}</span>
+                </a>
+              );
+            })}
+          </div>
         </nav>
         <StatsPanel stats={stats} />
+        {recolhida && dica && (
+          <div className="lateral-dica" role="tooltip" style={{ top: dica.y }}>
+            {dica.texto}
+          </div>
+        )}
       </aside>
       <main className="main">{main}</main>
     </div>

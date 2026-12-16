@@ -291,6 +291,7 @@ test('painel: esperando você, estados, agora, feito hoje, discreta e compatibil
   assert.equal(por.cccc.estado, 'parada');
   assert.equal(por.cccc.agora, 'parei de vez');
   assert.equal(por.dddd.discreta, true);
+  assert.equal(por.dddd.estado, 'concluida', 'parada há 2 h sem pedido = concluída (sai de Parado)');
   assert.equal(por.dddd.agora, 'última fala da sessão');
   assert.equal(por.dddd.frente, 'gama', 'frente pelo título');
   assert.equal(por.eeee.estado, 'parada', 'precisa resolvido não deixa a sessão esperando');
@@ -356,10 +357,12 @@ test('painel: resposta do Pedro sai do "esperando" (andando, "fazendo"), vence e
   assert.equal(por['s-venc'].selo, 'nao-executada');
   assert.equal(por['s-mista'].estado, 'esperando', 'outro pedido sem resposta segura a sessão em "esperando"');
   assert.equal(por['s-mista'].selo, '');
-  assert.equal(por['s-feito'].estado, 'parada');
+  assert.equal(por['s-feito'].estado, 'concluida', 'parada há 50 min sem pedido: concluída');
   assert.equal(por['s-feito'].selo, '');
   assert.deepEqual(por['s-feito'].feitoHoje, [{ texto: 'Apago?', inteiro: '', ts: ts(5), resposta: 'Sim, apaga', respostaTs: ts(30) }]);
   assert.deepEqual(por['s-sem'].feitoHoje, [], 'fechado sem resposta não vira "feito"');
+  assert.deepEqual(por['s-sem'].resolvidosHoje, [{ id: idE, texto: 'Sem resposta?', inteiro: '', ts: ts(5) }], '...mas entra nos resolvidos de hoje');
+  assert.deepEqual(por['s-feito'].resolvidosHoje, [], 'o respondido vai no feitoHoje, não repete');
 
   // 25 min depois: a resposta de A passa de 30 min sem o resolvido e volta a esperar
   const depois = painel(mapa, eventos, [], { agora: agora + 25 * 60000, respostas });
@@ -892,4 +895,93 @@ test('permissão pedida na aba: hook e sessão viva viram pedido com a ferrament
   assert.throws(() => R.montarResposta(hook, 'Sim'), /aba da sessão/);
   assert.throws(() => R.montarResposta(viva, 'Sim'), /aba da sessão/);
   assert.doesNotThrow(() => R.montarResposta(r.esperando[0], 'Sim'));
+});
+
+/* ---------- kanban de 16/12/2026: --estado aguardando (--aguarda) e --estado concluida ---------- */
+
+test('relatar --estado aguardando: --aguarda obrigatório, repete, corta em 120, --fonte opcional; erros claros', () => {
+  const agora = new Date('2026-01-02T12:00:00Z');
+  const mont = (args) => montarRelato(lerArgs(args), { mapa, conta: 'conta2', agora, env: { CLAUDE_CODE_SESSION_ID: 'aaaa1111-x' } });
+  const { ev } = mont(['--frente', 'alfa', '--estado', 'aguardando', '--aguarda', 'fornecedor mandar o token', '--aguarda', 'y'.repeat(150), '--fonte', 'CARD-1']);
+  assert.equal(ev.estado, 'aguardando');
+  assert.equal(ev.tipo, 'fez', 'quem lê o formato antigo vê "não está trabalhando"');
+  assert.deepEqual(ev.aguarda[0], { texto: 'fornecedor mandar o token', fonte: 'CARD-1' });
+  assert.equal(ev.aguarda[1].texto.length, 120);
+  assert.equal(ev.aguarda[1].inteiro.length, 150);
+  assert.equal(ev.texto, 'aguarda fornecedor mandar o token');
+  // --aguarda sozinho deduz o estado; uma --fonte por --aguarda
+  const d = mont(['--frente', 'alfa', '--aguarda', 'a', '--aguarda', 'b', '--fonte', 'f1', '--fonte', 'f2']).ev;
+  assert.equal(d.estado, 'aguardando');
+  assert.deepEqual(d.aguarda.map((x) => x.fonte), ['f1', 'f2']);
+  assert.equal(mont(['--frente', 'alfa', '--estado', 'aguardando', '--aguarda', 'a']).ev.aguarda[0].fonte, undefined, '--fonte é opcional');
+  // com --precisa no mesmo relato, a --fonte é dos pedidos
+  const m = mont(['--frente', 'alfa', '--estado', 'aguardando', '--aguarda', 'a', '--precisa', 'Sigo sem?', '--fonte', 'sessão']).ev;
+  assert.equal(m.precisa[0].fonte, 'sessão');
+  assert.equal(m.aguarda[0].fonte, undefined);
+
+  assert.throws(() => mont(['--frente', 'alfa', '--estado', 'aguardando', '--agora', 'x']), /exige --aguarda/);
+  assert.throws(() => mont(['--frente', 'alfa', '--estado', 'aguardando', '--aguarda']), /falta o texto em --aguarda/);
+  assert.throws(() => mont(['--frente', 'alfa', '--estado', 'trabalhando', '--aguarda', 'a']), /só vale com --estado aguardando/);
+  assert.throws(() => mont(['--frente', 'alfa', '--aguarda', 'z'.repeat(301)]), /300 caracteres/);
+  assert.throws(() => mont(['--frente', 'alfa', ...Array(6).fill(['--aguarda', 'a']).flat()]), /no máximo 5/);
+  assert.throws(() => mont(['--frente', 'alfa', '--aguarda', 'a', '--aguarda', 'b', '--aguarda', 'c', '--fonte', 'f1', '--fonte', 'f2']), /uma por --aguarda/);
+  // a mestra em nome de outra frente não relata estado nem aguarda
+  assert.throws(() => mont(['--para-frente', 'beta', '--origem', 'mestra', '--fonte', 'x', '--precisa', 'ok?', '--aguarda', 'a']), /--aguarda é da própria sessão/);
+  // --estado concluida
+  const c = mont(['--frente', 'alfa', '--estado', 'concluida', '--feito', 'mandei o acompanhamento']).ev;
+  assert.equal(c.estado, 'concluida');
+  assert.equal(c.tipo, 'fez');
+  assert.equal(c.aguarda, undefined);
+});
+
+test('painel: aguardando terceiros (desde, limpa com outro estado, fica de um dia para o outro) e concluída', () => {
+  const agora = new Date(2026, 0, 2, 15, 0).getTime();
+  const rel = (sessao, args, min) => montarRelato(lerArgs(['--frente', 'gama', '--sessao', sessao, ...args]), { mapa, conta: 'x', agora: new Date(agora - min * 60000), env: {} }).ev;
+  const eventos = [
+    rel('s-agu', ['--aguarda', 'fornecedor mandar o token'], 120),
+    rel('s-agu', ['--aguarda', 'Fornecedor  mandar o token', '--aguarda', 'cliente aprovar'], 30), // mesmo texto: o desde fica
+    rel('s-limpa', ['--aguarda', 'deploy'], 60),
+    rel('s-limpa', ['--estado', 'trabalhando', '--agora', 'voltei'], 10),
+    rel('s-ontem', ['--aguarda', 'outra sessão terminar'], 60 * 20), // ontem, sem viva: segue no painel
+    rel('s-conc', ['--estado', 'concluida', '--feito', 'mandei o acompanhamento'], 5),
+    rel('s-recente', ['--estado', 'parada', '--agora', 'parei no meio'], 10),
+    rel('s-volta', ['--estado', 'concluida'], 40),
+    rel('s-volta', ['--estado', 'trabalhando', '--agora', 'tarefa nova'], 3), // relato novo de trabalho tira de Concluído
+  ];
+  const vivas = [{ sessionId: 's-conc', status: 'busy' }]; // o relato sai de dentro do turno: a viva ocupada não desfaz o "concluida"
+  const p = painel(mapa, eventos, vivas, { agora });
+  const por = Object.fromEntries(p.sessoes.map((s) => [s.sessao, s]));
+  const t = (min) => new Date(agora - min * 60000).toISOString();
+
+  assert.equal(por['s-agu'].estado, 'aguardando');
+  assert.deepEqual(por['s-agu'].aguarda, [
+    { texto: 'Fornecedor mandar o token', desde: t(120) },
+    { texto: 'cliente aprovar', desde: t(30) },
+  ]);
+  assert.equal(por['s-limpa'].estado, 'trabalhando');
+  assert.deepEqual(por['s-limpa'].aguarda, []);
+  assert.equal(por['s-ontem'].estado, 'aguardando', 'aguardando não vira concluída pelo tempo');
+  assert.equal(por['s-conc'].estado, 'concluida');
+  assert.deepEqual(por['s-conc'].feitoHoje.map((x) => x.texto), ['mandei o acompanhamento']);
+  assert.equal(por['s-recente'].estado, 'parada', 'parou há menos de 30 min: Parado');
+  assert.equal(por['s-volta'].estado, 'trabalhando');
+
+  // viva ocupada DEPOIS de um Stop posterior ao relato: trabalho novo, sai de Concluído
+  const stop = { ts: t(2), sessao: 's-conc', tipo: 'parou', origem: 'hook', texto: 'ok' };
+  const q = painel(mapa, [...eventos, stop], vivas, { agora });
+  assert.equal(q.sessoes.find((s) => s.sessao === 's-conc').estado, 'trabalhando');
+  // pedido aberto vence o aguardando (Sua ação)
+  const r = painel(mapa, [...eventos, rel('s-agu', ['--estado', 'aguardando', '--aguarda', 'cliente aprovar', '--precisa', 'Sigo sem ele?'], 1)], [], { agora });
+  assert.equal(r.sessoes.find((s) => s.sessao === 's-agu').estado, 'esperando');
+});
+
+test('relatar.mjs (CLI) --estado aguardando grava o evento na pasta de estado e imprime o que aguarda', () => {
+  const estado = mkdtempSync(join(tmpdir(), 'mestra-aguarda-'));
+  const env = { ...process.env, SINAPSE_ESTADO: estado, SINAPSE_MESTRA_SEM_POST: '1', SINAPSE_MESTRA_SEM_AVISO: '1', VAULT_PATH: join(estado, 'sem-vault'), CLAUDE_CODE_SESSION_ID: 'zzzz9999-x' };
+  const saida = execFileSync(process.execPath, [join(import.meta.dirname, 'relatar.mjs'), '--frente', 'alfa', '--estado', 'aguardando', '--aguarda', 'fornecedor mandar o token', '--nome', 'Teste'], { env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  assert.match(saida, /aguardando/);
+  assert.match(saida, /aguarda fornecedor mandar o token/);
+  const linhas = lerArq(join(estado, 'mestra', 'eventos.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.equal(linhas.at(-1).estado, 'aguardando');
+  assert.deepEqual(linhas.at(-1).aguarda, [{ texto: 'fornecedor mandar o token' }]);
 });
