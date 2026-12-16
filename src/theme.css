@@ -1842,3 +1842,13 @@ button.nav-item { border: none; background: transparent; font: inherit; text-ali
   .nav-grupo-areas { display: none; }
   .nav-item.active::before { display: none; }
 }
+
+/* Sem barra de rolagem visível em lugar nenhum (16/12/2026, o Pedro: "não gosto do scroll visível, nem no menu, nem no
+   extremo direito"). A rolagem continua (roda do mouse, touchpad, teclado); o menu lateral ganha um esmaecido nas bordas
+   para indicar que há mais itens. */
+* { scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.sidebar .nav {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 22px), transparent 100%);
+          mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 22px), transparent 100%);
+}
