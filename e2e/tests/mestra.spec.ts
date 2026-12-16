@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 
 // Aba Sessões de #/frentes (sessão mestra). Roda na CÓPIA do vault (playwright.config.ts): o mapa é o
@@ -76,6 +77,18 @@ test('API: resolver valida o id', async ({ request }) => {
   expect((await request.post('/api/mestra/resolver', { data: { id: '../x' } })).status()).toBe(400)
   const texto = await request.post('/api/mestra/resolver', { headers: { 'content-type': 'text/plain' }, data: JSON.stringify({ id: 'abc123' }) })
   expect(texto.status()).toBe(403)
+})
+
+test('API: responder valida id, pedido aberto, resposta e só aceita JSON de origem local', async ({ request }) => {
+  expect((await request.post('/api/mestra/responder', { data: { id: '../x', resposta: 'Sim' } })).status()).toBe(400)
+  expect((await request.post('/api/mestra/responder', { data: { id: 'zzz999', resposta: 'Sim' } })).status()).toBe(404) // id que não está aberto
+  expect((await request.post('/api/mestra/responder', { data: { id: 'abc123', resposta: '   ' } })).status()).toBe(400)
+  expect((await request.post('/api/mestra/responder', { data: { id: 'abc123', resposta: 'x'.repeat(501) } })).status()).toBe(400)
+  expect((await request.post('/api/mestra/responder', { data: { id: 'abc123' } })).status()).toBe(400)
+  const texto = await request.post('/api/mestra/responder', { headers: { 'content-type': 'text/plain' }, data: JSON.stringify({ id: 'abc123', resposta: 'Sim' }) })
+  expect(texto.status()).toBe(403)
+  const r = await request.get('/api/mestra')
+  expect((await r.json()).painel.esperando.every((p: any) => !p.resposta)).toBe(true) // nada gravado
 })
 
 test('API: abrir valida a entrada e só aceita JSON de origem local', async ({ request }) => {
@@ -157,6 +170,57 @@ test('Quadro (padrão): três colunas, blocos curtos, gaveta com pedidos, abrir 
   await expect(page).toHaveURL(/#\/frentes$/)
   await page.getByRole('tab', { name: 'Sessões' }).click()
   await expect(page.getByTestId('mv-quadro')).toBeVisible()
+  expect(erros).toEqual([])
+})
+
+test('Responder pela gaveta: Sim, texto com Enter, estado "respondido" e a CLI da mestra', async ({ page }) => {
+  const erros: string[] = []
+  page.on('pageerror', (e) => erros.push(String(e)))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const arq = join(TMP, 'estado', 'mestra', 'respostas.jsonl')
+  const cli = (...args: string[]) =>
+    execFileSync(process.execPath, [join(process.cwd(), '..', 'scripts', 'mestra', 'respostas.mjs'), ...args], {
+      env: { ...process.env, SINAPSE_ESTADO: join(TMP, 'estado') },
+      encoding: 'utf8',
+    })
+  await page.goto('/#/frentes/sessoes')
+  await page.getByTestId('mv-coluna-esperando').getByTestId('mv-bloco').filter({ hasText: 'Sessão falsa B' }).click()
+  const gaveta = page.getByTestId('mestra-gaveta')
+  const pedido = gaveta.getByTestId('espera-ok')
+  await expect(pedido).toHaveCount(1)
+  await expect(pedido).toContainText('pedido antigo falso')
+  for (const r of ['Sim', 'Não', 'manda', 'espera', 'depois da call']) await expect(pedido.getByRole('button', { name: r, exact: true })).toBeVisible()
+  await page.screenshot({ path: `${SHOTS}/26-mestra-responder.png` })
+
+  // um toque no Sim: grava a linha e o pedido fica "respondido · aguardando a sessão" (não some)
+  const post = page.waitForResponse((r) => r.url().endsWith('/api/mestra/responder'))
+  await pedido.getByRole('button', { name: 'Sim', exact: true }).click()
+  expect((await post).status()).toBe(200)
+  await expect(pedido).toHaveAttribute('data-respondido', 'sim')
+  await expect(pedido.getByTestId('mv-resposta')).toContainText('respondido · aguardando a sessão')
+  await expect(pedido.getByTestId('mv-resposta')).toContainText('Sim')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('1 coisa espera você')
+  let linhas = readFileSync(arq, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  expect(linhas).toHaveLength(1)
+  const id = linhas[0].pedido_id
+  expect(linhas[0]).toMatchObject({ sessao: 'bbbbbbbb-0000-4000-8000-000000000000', sessao_nome: 'Sessão falsa B', frente: frentes.filter((f) => f.dona)[1].id, pergunta: 'pedido antigo falso', resposta: 'Sim', entregue: false })
+
+  // corrigir com texto livre e Enter
+  await pedido.getByRole('button', { name: 'Corrigir' }).click()
+  await pedido.getByLabel('Sua resposta').fill('faz só a parte falsa e me mostra')
+  await pedido.getByLabel('Sua resposta').press('Enter')
+  await expect(pedido.getByTestId('mv-resposta')).toContainText('faz só a parte falsa e me mostra')
+  linhas = readFileSync(arq, 'utf8').trim().split('\n').map((l) => JSON.parse(l))
+  expect(linhas.map((l) => l.resposta)).toEqual(['Sim', 'faz só a parte falsa e me mostra'])
+  await page.screenshot({ path: `${SHOTS}/27-mestra-respondido.png` })
+
+  // a mestra lê as pendentes e marca entregue; o pedido segue até a sessão fechar com --resolvido
+  expect(JSON.parse(cli('--pendentes')).map((r: any) => r.pedido_id)).toEqual([id, id])
+  expect(cli('--entregue', id)).toContain('entregue: 2 respostas')
+  expect(JSON.parse(cli('--pendentes'))).toEqual([])
+  await page.reload()
+  await page.getByTestId('mv-coluna-esperando').getByTestId('mv-bloco').filter({ hasText: 'Sessão falsa B' }).click()
+  await expect(gaveta.getByTestId('mv-resposta')).toContainText('respondido · entregue à sessão')
   expect(erros).toEqual([])
 })
 

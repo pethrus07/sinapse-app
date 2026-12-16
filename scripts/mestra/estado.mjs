@@ -7,6 +7,7 @@
 import { lerMapa, lerEventos, vivasDasContas, retrato, DIAS_PAINEL } from './nucleo.mjs';
 import { lerArgs } from './relatar.mjs';
 import { painel } from './painel.mjs';
+import { anexarRespostas, lerRespostas } from './respostas.mjs';
 
 /** Tudo o que o painel precisa, num objeto só (também usado pelo GET /api/mestra). */
 export function coletar({ dias = DIAS_PAINEL, vivas, vault } = {}) {
@@ -14,7 +15,10 @@ export function coletar({ dias = DIAS_PAINEL, vivas, vault } = {}) {
   const desde = Date.now() - dias * 86_400_000;
   const eventos = lerEventos(desde);
   const v = vivas ?? vivasDasContas(mapa);
-  return { geradoEm: new Date().toISOString(), dias, mapa, eventos, vivas: v, frentes: retrato(mapa, eventos, v), painel: painel(mapa, eventos, v) };
+  const p = painel(mapa, eventos, v);
+  // pedido que o Pedro já respondeu pelo painel leva a resposta (some só com o --resolvido da sessão)
+  p.esperando = anexarRespostas(p.esperando, lerRespostas());
+  return { geradoEm: new Date().toISOString(), dias, mapa, eventos, vivas: v, frentes: retrato(mapa, eventos, v), painel: p };
 }
 
 const quando = (ts) => {
@@ -31,7 +35,10 @@ export function textoPainel(p) {
   const l = [];
   if (p.esperando.length) {
     l.push('ESPERANDO VOCÊ');
-    for (const e of p.esperando) l.push(`  [${e.id}] ${e.frenteNome}: ${e.texto}  (${quando(e.ts)})`);
+    for (const e of p.esperando) {
+      l.push(`  [${e.id}] ${e.frenteNome}: ${e.texto}  (${quando(e.ts)})`);
+      if (e.resposta) l.push(`         respondido${e.resposta.entregue ? ' e entregue' : ''}: ${e.resposta.texto}`);
+    }
     l.push('');
   }
   for (const s of p.sessoes) {

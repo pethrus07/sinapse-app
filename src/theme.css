@@ -1542,6 +1542,25 @@ li.ai-alvo-ativo:hover, .ai-ativo.ai-alvo-ativo:hover { background: rgba(255,255
 .mv-pedido-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; }
 .mv-pedido-acoes .fr-linha-meta { margin-right: auto; }
 .mv-resolvi { opacity: 1; }
+.mv-pedido.respondido { background: rgba(76, 195, 138, 0.08); }
+.mv-responder { display: flex; flex-direction: column; gap: 10px; margin: 0; }
+.mv-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.mv-chip {
+  background: var(--panel2); color: var(--ink); border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px;
+  font: inherit; font-size: 13px; cursor: pointer; min-height: 34px;
+}
+.mv-chip.forte { font-weight: 600; min-width: 64px; }
+.mv-chip:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
+.mv-chip:disabled { opacity: 0.5; cursor: progress; }
+.mv-campo { display: flex; gap: 8px; }
+.mv-campo input {
+  flex: 1; min-width: 0; background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 10px;
+  padding: 8px 12px; font: inherit; font-size: 14px; min-height: 36px;
+}
+.mv-campo input:focus { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+.mv-resposta { display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.mv-resposta-estado { margin: 0; font-size: 12px; color: #4CC38A; font-weight: 600; letter-spacing: 0.02em; }
+.mv-resposta-texto { margin: 0; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
 .mv-agora-item { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--line-soft); }
 .mv-agora-item:first-child { border-top: none; padding-top: 0; }
 .mv-agora-nome { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; }
@@ -1562,5 +1581,7 @@ li.ai-alvo-ativo:hover, .ai-ativo.ai-alvo-ativo:hover { background: rgba(255,255
   .mv-fechar { width: 44px; height: 44px; }
   .mv-pedido-acoes .ms-botao, .mv-agora-item .ms-botao { min-height: 44px; }
   .mv-resolvi { min-height: 44px; }
+  .mv-chip, .mv-campo input { min-height: 44px; }
+  .mv-corrigir { min-height: 44px; }
 }
 .mv-leg-toque { background: var(--soft); width: 9px; height: 9px; }

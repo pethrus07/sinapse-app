@@ -146,6 +146,16 @@ VAULT_PATH=/caminho npm run dev   # README.md:39 — vault em outro lugar
   "agora"). Lógica pura em `src/lib/mestraVistas.ts` (teste `mestraVistas.test.ts`); cores de estado e
   paleta das frentes com contraste medido ali. e2e: sessão falsa E (busy) para a coluna Andando; prints
   `e2e/shots/19…25-mestra-*.png`.
+  **Responder pelo painel** (16/12/2026, pedido do Pedro: "eu devo ser possível de responder por lá também o que
+  fazer e de lá você seguir"): cada pedido da gaveta tem Sim, Não, atalhos (manda, espera, depois da call) e campo
+  curto (Enter envia). `POST /api/mestra/responder { id, resposta }` (só pedido aberto agora, senão 404; resposta
+  de 1 a 500 caracteres) grava em `~/.sinapse/mestra/respostas.jsonl` `{ts, pedido_id, sessao, sessao_nome, conta,
+  frente, pergunta, resposta, entregue}`; o `GET /api/mestra` anexa a última resposta ao pedido, que fica
+  "respondido · aguardando a sessão" até a sessão fechar com `--resolvido` ("Corrigir" responde de novo). A mestra
+  lê com `scripts/mestra/respostas.mjs` (`--pendentes`, `--entregue <id>`, `--vigiar` = uma linha por resposta
+  `RESPOSTA <pedido_id> <frente> <sessao> :: <pergunta curta> => <resposta>`, pendentes de antes primeiro) e
+  entrega por SendMessage: o relato agora grava o nome vivo da sessão (`--nome`, senão
+  `<CONFIG>/sessions/*.json`, senão `claude agents --json`) como `titulo`/`sessaoNome`. Prints `26…27-mestra-*.png`.
 - `e2e/tests/frentes.spec.ts` escreve numa **cópia temporária** do vault: sobe um Vite próprio na
   porta 5174 com `VAULT_PATH` (a cópia), `INDEX_OUT` (índice fora de `src/data`) e `PROJETOS_PATH`
   (as pastas reais, só leitura do git), e no fim confere que o `git status` do vault real não mudou.

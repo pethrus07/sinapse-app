@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { scaleTime } from 'd3';
 import {
+  ATALHOS_RESPOSTA,
+  RESPOSTA_MAX,
   abrirSessao,
   resolverPedido,
+  responderPedido,
   type CartaoSessao,
   type PedidoMestra,
   fmtQuando,
@@ -40,6 +43,9 @@ import {
 //   Mapa (#/frentes/sessoes/mapa)             o Pedro no centro, as frentes em volta (posição fixa)
 //   Linha do dia (#/frentes/sessoes/linha)    quando cada sessão trabalhou e quando passou a esperar
 // Clique num bloco ou nó abre a gaveta lateral: os pedidos ("Abrir sessão", "Já resolvi") e o "agora".
+// Cada pedido se responde ali mesmo (Sim, Não, atalhos ou texto curto): a resposta vai para
+// ~/.sinapse/mestra/respostas.jsonl, a sessão mestra entrega à sessão dona e o pedido fica
+// "respondido · aguardando a sessão" até ela fechar com --resolvido.
 // Regra de UI do Pedro: essencial à vista, o resto na gaveta; um sinal por informação; sem texto longo.
 
 const ATUALIZA_MS = 15_000;
@@ -104,6 +110,21 @@ export function MestraSessoes() {
       await carregar();
     } catch (e) {
       setAviso('Não deu para marcar: ' + (e as Error).message);
+    } finally {
+      setOcupado(false);
+    }
+  }
+
+  async function responder(p: PedidoMestra, resposta: string): Promise<boolean> {
+    setOcupado(true);
+    setAviso('');
+    try {
+      await responderPedido(p.id, resposta);
+      await carregar();
+      return true;
+    } catch (e) {
+      setAviso('Não deu para responder: ' + (e as Error).message);
+      return false;
     } finally {
       setOcupado(false);
     }
@@ -178,6 +199,7 @@ export function MestraSessoes() {
           onFechar={() => setGaveta(null)}
           onAbrir={abrirPor}
           onResolver={resolver}
+          onResponder={responder}
         />
       )}
     </div>
@@ -516,6 +538,7 @@ function GavetaLateral({
   onFechar,
   onAbrir,
   onResolver,
+  onResponder,
 }: {
   gaveta: NonNullable<Gaveta>;
   dados: Mestra;
@@ -524,6 +547,7 @@ function GavetaLateral({
   onFechar: () => void;
   onAbrir: (frente: string, frenteNome: string, sessao?: string, conta?: string) => void;
   onResolver: (p: PedidoMestra) => void;
+  onResponder: (p: PedidoMestra, resposta: string) => Promise<boolean>;
 }) {
   const fechar = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -584,24 +608,7 @@ function GavetaLateral({
             <h3 className="mv-gav-sub">Esperando você</h3>
             <ul className="mv-pedidos">
               {pedidos.map((p) => (
-                <li key={p.id} className="mv-pedido" data-testid="espera-ok">
-                  <p className="mv-pedido-texto" title={p.inteiro || undefined}>
-                    {p.texto}
-                  </p>
-                  <div className="mv-pedido-acoes">
-                    <span className="fr-linha-meta">{fmtQuando(p.ts)}</span>
-                    {p.frente !== 'sem-frente' && (
-                      <button className="ms-botao" disabled={ocupado} onClick={() => onAbrir(p.frente, p.frenteNome, p.sessao, p.conta)}>
-                        Abrir sessão
-                      </button>
-                    )}
-                    {(p.origem === 'relato' || p.origem === 'relato-antigo') && (
-                      <button className="fr-acao mv-resolvi" disabled={ocupado} onClick={() => onResolver(p)}>
-                        Já resolvi
-                      </button>
-                    )}
-                  </div>
-                </li>
+                <Pedido key={p.id} p={p} ocupado={ocupado} onAbrir={onAbrir} onResolver={onResolver} onResponder={onResponder} />
               ))}
             </ul>
           </section>
@@ -642,6 +649,94 @@ function GavetaLateral({
         </section>
       </aside>
     </div>
+  );
+}
+
+/* ---------- um pedido: ações e resposta ---------- */
+
+function Pedido({
+  p,
+  ocupado,
+  onAbrir,
+  onResolver,
+  onResponder,
+}: {
+  p: PedidoMestra;
+  ocupado: boolean;
+  onAbrir: (frente: string, frenteNome: string, sessao?: string, conta?: string) => void;
+  onResolver: (p: PedidoMestra) => void;
+  onResponder: (p: PedidoMestra, resposta: string) => Promise<boolean>;
+}) {
+  const [texto, setTexto] = useState('');
+  const [corrigir, setCorrigir] = useState(false);
+  const respondido = !!p.resposta && !corrigir;
+  const enviar = async (r: string) => {
+    const t = r.trim();
+    if (!t || ocupado) return;
+    if (await onResponder(p, t)) {
+      setTexto('');
+      setCorrigir(false);
+    }
+  };
+  return (
+    <li className={'mv-pedido' + (respondido ? ' respondido' : '')} data-testid="espera-ok" data-respondido={respondido ? 'sim' : undefined}>
+      <p className="mv-pedido-texto" title={p.inteiro || undefined}>
+        {p.texto}
+      </p>
+      {respondido ? (
+        <div className="mv-resposta" data-testid="mv-resposta">
+          <p className="mv-resposta-estado">{p.resposta!.entregue ? 'respondido · entregue à sessão' : 'respondido · aguardando a sessão'}</p>
+          <p className="mv-resposta-texto">{p.resposta!.texto}</p>
+          <button className="fr-link mv-corrigir" disabled={ocupado} onClick={() => setCorrigir(true)}>
+            Corrigir
+          </button>
+        </div>
+      ) : (
+        <form
+          className="mv-responder"
+          aria-label="Responder"
+          onSubmit={(e) => {
+            e.preventDefault();
+            enviar(texto);
+          }}
+        >
+          <div className="mv-chips">
+            {['Sim', 'Não', ...ATALHOS_RESPOSTA].map((r) => (
+              <button key={r} type="button" className={'mv-chip' + (r === 'Sim' || r === 'Não' ? ' forte' : '')} disabled={ocupado} onClick={() => enviar(r)}>
+                {r}
+              </button>
+            ))}
+          </div>
+          <div className="mv-campo">
+            <input
+              type="text"
+              value={texto}
+              maxLength={RESPOSTA_MAX}
+              placeholder="O que fazer…"
+              aria-label="Sua resposta"
+              onChange={(e) => setTexto(e.target.value)}
+              disabled={ocupado}
+            />
+            <button type="submit" className="ms-botao" disabled={ocupado || !texto.trim()}>
+              Enviar
+            </button>
+          </div>
+        </form>
+      )}
+      <div className="mv-pedido-acoes">
+        <span className="fr-linha-meta">{fmtQuando(p.ts)}</span>
+        {p.frente !== 'sem-frente' && (
+          <button className="ms-botao" disabled={ocupado} onClick={() => onAbrir(p.frente, p.frenteNome, p.sessao, p.conta)}>
+            Abrir sessão
+          </button>
+        )}
+        {(p.origem === 'relato' || p.origem === 'relato-antigo') && (
+          <button className="fr-acao mv-resolvi" disabled={ocupado} onClick={() => onResolver(p)}>
+            Já resolvi
+          </button>
+        )}
+      </div>
+    </li>
   );
 }
 

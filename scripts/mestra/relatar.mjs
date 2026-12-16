@@ -2,7 +2,7 @@
 //
 //   node relatar.mjs --frente <id> [--estado trabalhando|parada|esperando] [--agora "<1 linha>"]
 //                    [--feito "<1 linha>"]... [--precisa "<pergunta sim/não ou OK pedido>"]...
-//                    [--sessao <id>] [--ref "card, arquivo ou commit"] [--sem-aviso]
+//                    [--sessao <id>] [--nome "<nome da sessão>"] [--ref "card, arquivo ou commit"] [--sem-aviso]
 //   node relatar.mjs --resolvido <id>[,<id>...]|tudo [--frente <id>] [--sessao <id>]
 //
 // Cada linha passa de 120 caracteres? Corta com "…" e guarda o texto inteiro à parte (o "Mais" do
@@ -12,10 +12,14 @@
 // "<frente>: <pergunta>", no máximo um por sessão a cada 5 min (`--sem-aviso` ou
 // SINAPSE_MESTRA_SEM_AVISO=1 desliga).
 //
+// O relato leva o id (CLAUDE_CODE_SESSION_ID) e o NOME vivo da sessão (`--nome`, senão o registro
+// <CONFIG>/sessions/*.json, senão `claude agents --json`): é o endereço do SendMessage com que a mestra
+// entrega a resposta que o Pedro deu no painel (scripts/mestra/respostas.mjs).
+//
 // Formato antigo continua aceito: --tipo fez|fazendo|travou|espera-ok --texto "..." [--pede "..."].
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { lerMapa, contaDe, gravarEvento, truncar, pastaEstado, TIPOS_RELATO } from './nucleo.mjs';
+import { lerMapa, contaDe, dadosDaConta, nomeNoRegistro, agentesVivos, gravarEvento, truncar, pastaEstado, TIPOS_RELATO } from './nucleo.mjs';
 import { linhaCurta, idPedido } from './painel.mjs';
 
 export const ESTADOS = ['trabalhando', 'parada', 'esperando'];
@@ -39,14 +43,29 @@ export function lerArgs(argv) {
 const lista = (v) => [].concat(v ?? []).map((x) => String(x).trim()).filter((x) => x && x !== 'true');
 const sessaoDoAmbiente = (a, env) => (typeof a.sessao === 'string' ? a.sessao : '') || env.CLAUDE_SESSION_ID || env.CLAUDE_CODE_SESSION_ID || '';
 
-export function montarRelato(a, { mapa, conta, agora = new Date(), env = process.env }) {
+/** Nome vivo da sessão: o do registro da conta (<CONFIG>/sessions/*.json), senão `claude agents --json`. */
+export function nomeVivo(sessao, { mapa, conta, agentes = agentesVivos } = {}) {
+  if (!sessao) return '';
+  const doRegistro = nomeNoRegistro(sessao, dadosDaConta(mapa, conta).configDir);
+  if (doRegistro) return doRegistro;
+  try {
+    return agentes(conta, mapa).find((v) => v.sessionId === sessao)?.name || '';
+  } catch {
+    return '';
+  }
+}
+
+export function montarRelato(a, { mapa, conta, agora = new Date(), env = process.env, nome = '' }) {
   if (!a.frente) throw new Error('falta --frente');
   const f = (mapa.frentes || []).find((x) => x.id === a.frente);
+  const sessao = sessaoDoAmbiente(a, env);
+  const titulo = truncar(String((typeof a.nome === 'string' && a.nome !== 'true' ? a.nome : '') || nome || '').trim(), 120);
   const base = {
     ts: agora.toISOString(),
-    sessao: sessaoDoAmbiente(a, env),
+    sessao,
     conta,
-    titulo: '',
+    titulo,
+    ...(titulo ? { sessaoNome: titulo } : {}),
     grupo: f?.grupo || '',
     frente: a.frente,
   };
@@ -170,7 +189,10 @@ if (direto) {
       } catch (e) {
         console.error('aviso: mapa ilegível (' + e.message + ')');
       }
-      const { ev, aviso } = montarRelato(a, { mapa, conta: contaDe() });
+      const conta = contaDe();
+      const sessao = sessaoDoAmbiente(a, process.env);
+      const nome = typeof a.nome === 'string' && a.nome !== 'true' ? '' : nomeVivo(sessao, { mapa, conta });
+      const { ev, aviso } = montarRelato(a, { mapa, conta, nome });
       gravarEvento(ev);
       if (aviso) console.error('aviso: ' + aviso);
       if (ev.estado) {

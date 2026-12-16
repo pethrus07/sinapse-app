@@ -11,7 +11,8 @@
 //                        trilha, cada um num arquivo fixo de 04-NEGOCIO/financeiro (scripts/aion/escrita.mjs)
 // GET  /api/mestra    -> sessão mestra: eventos de 7 dias, sessões vivas, mapa e retrato por frente; POST
 //                        /api/mestra/abrir abre a sessão de uma frente no VS Code (scripts/mestra/);
-//                        POST /api/mestra/resolver fecha um "precisa" pelo id
+//                        POST /api/mestra/resolver fecha um "precisa" pelo id; POST /api/mestra/responder
+//                        grava a resposta do Pedro em ~/.sinapse/mestra/respostas.jsonl
 // SINAPSE_SO_LEITURA=1 -> nenhuma escrita (todo POST responde 403): para olhar o vault real sem risco
 import { readFileSync, writeFileSync, existsSync, mkdirSync, watch } from 'node:fs';
 import { resolve, join, dirname, basename, relative, isAbsolute } from 'node:path';
@@ -28,6 +29,7 @@ import { lerMapa as lerMapaMestra, vivasDasContasAsync } from './mestra/nucleo.m
 import { coletar as coletarMestra } from './mestra/estado.mjs';
 import { planoAbrir, executarPlano } from './mestra/abrir.mjs';
 import { montarResolvido } from './mestra/relatar.mjs';
+import { montarResposta, gravarResposta } from './mestra/respostas.mjs';
 import { gravarEvento as gravarEventoMestra } from './mestra/nucleo.mjs';
 
 // Sessões vivas custam ~0,7 s por conta (`claude agents --json`): guarda 15 s.
@@ -450,6 +452,26 @@ export function vaultApi() {
             gravarEventoMestra(montarResolvido({ resolvido: id }, { origem: 'painel', env: {} }));
             versaoMestra++;
             return sendJson(res, { ok: true, id });
+          }
+          // POST /api/mestra/responder { id, resposta } -> o Pedro responde um pedido aberto pelo painel; a mestra
+          // lê com `respostas.mjs --vigiar` e entrega à sessão dona. Id que não está aberto agora = 404.
+          if (url === '/api/mestra/responder' && req.method === 'POST') {
+            const p = JSON.parse((await readBody(req)) || '{}');
+            const id = String(p.id || '');
+            if (!/^[a-z0-9]{4,12}$/.test(id)) return sendJson(res, { error: 'id inválido' }, 400);
+            if (typeof p.resposta !== 'string') return sendJson(res, { error: 'resposta inválida' }, 400);
+            try {
+              if (Date.now() - vivasMestra.quando > 15_000) vivasMestra = { quando: Date.now(), lista: await vivasDasContasAsync(lerMapaMestra(VAULT)) };
+              const r = coletarMestra({ vault: VAULT, vivas: vivasMestra.lista });
+              const pedido = r.painel.esperando.find((x) => x.id === id);
+              if (!pedido) return sendJson(res, { error: 'pedido não encontrado (já resolvido?)' }, 404);
+              const cartao = r.painel.sessoes.find((s) => s.sessao === pedido.sessao) || null;
+              const linha = gravarResposta(montarResposta(pedido, p.resposta, { cartao }));
+              versaoMestra++;
+              return sendJson(res, { ok: true, resposta: linha });
+            } catch (e) {
+              return sendJson(res, { error: String((e && e.message) || e) }, 400);
+            }
           }
           if (url === '/api/mestra/abrir' && req.method === 'POST') {
             const p = JSON.parse((await readBody(req)) || '{}');

@@ -318,3 +318,92 @@ test('painel: parou bem depois do relato -> "agora" volta a ser a última fala; 
   assert.equal(p.esperando[0].texto, 'Pedido de permissão');
   assert.doesNotThrow(() => JSON.stringify(p));
 });
+
+/* ---------------- respostas do Pedro pelo painel ---------------- */
+
+const R = await import('./respostas.mjs');
+const { nomeVivo } = await import('./relatar.mjs');
+const { spawn } = await import('node:child_process');
+const { readFileSync: lerArq } = await import('node:fs');
+
+test('relato leva o nome vivo da sessão (--nome, registro da conta ou claude agents)', () => {
+  const cfg = join(TMP, 'cfg-nome');
+  mkdirSync(join(cfg, 'sessions'), { recursive: true });
+  writeFileSync(join(cfg, 'sessions', '123.json'), JSON.stringify({ pid: 123, sessionId: 'sess-reg', name: 'Alfa · nome do registro' }));
+  const m = { contas: { principal: { config_dir: cfg } }, frentes: mapa.frentes };
+  assert.equal(nomeVivo('sess-reg', { mapa: m, conta: 'principal', agentes: () => [] }), 'Alfa · nome do registro');
+  assert.equal(nomeVivo('sess-viva', { mapa: m, conta: 'principal', agentes: () => [{ sessionId: 'sess-viva', name: 'Alfa · viva' }] }), 'Alfa · viva');
+  assert.equal(nomeVivo('', { mapa: m, conta: 'principal', agentes: () => { throw new Error('não chama'); } }), '');
+  const ev = montarRelato(lerArgs(['--frente', 'alfa', '--precisa', 'Mando?']), { mapa, conta: 'principal', nome: 'Alfa · viva', env: { CLAUDE_CODE_SESSION_ID: 'sess-viva' } }).ev;
+  assert.equal(ev.sessao, 'sess-viva');
+  assert.equal(ev.titulo, 'Alfa · viva');
+  assert.equal(ev.sessaoNome, 'Alfa · viva');
+  const ev2 = montarRelato(lerArgs(['--frente', 'alfa', '--agora', 'x', '--nome', 'Nome à mão']), { mapa, conta: 'principal', nome: 'ignorado', env: {} }).ev;
+  assert.equal(ev2.titulo, 'Nome à mão');
+  // o painel usa o nome do relato como título da sessão
+  const p = painel(mapa, [ev], []);
+  assert.equal(p.sessoes[0].titulo, 'Alfa · viva');
+  assert.equal(p.esperando[0].sessaoNome, 'viva');
+});
+
+test('respostas: montar, gravar, anexar ao pedido, entregar e linha do vigia', () => {
+  const arq = join(TMP, 'resp-1', 'respostas.jsonl');
+  const pedido = { id: 'abc123', sessao: 'sess-1', sessaoNome: 'curto', conta: 'conta2', frente: 'alfa', texto: 'Mando o rascunho?', inteiro: '' };
+  assert.throws(() => R.montarResposta(pedido, '   '), /vazia/);
+  assert.throws(() => R.montarResposta(pedido, 'x'.repeat(R.RESPOSTA_MAX + 1)), /passa/);
+  const l = R.montarResposta(pedido, '  Sim\n ', { cartao: { titulo: 'Alfa · nome inteiro' }, agora: new Date('2026-01-02T10:00:00Z') });
+  assert.deepEqual(l, {
+    ts: '2026-01-02T10:00:00.000Z', pedido_id: 'abc123', sessao: 'sess-1', sessao_nome: 'Alfa · nome inteiro', conta: 'conta2',
+    frente: 'alfa', pergunta: 'Mando o rascunho?', resposta: 'Sim', entregue: false,
+  });
+  R.gravarResposta(l, arq);
+  R.gravarResposta({ ...l, ts: '2026-01-02T10:01:00.000Z', resposta: 'espera' }, arq);
+  R.gravarResposta({ ...l, pedido_id: 'zzz999', resposta: 'manda' }, arq);
+  writeFileSync(arq, lerArq(arq, 'utf8') + '{quebrado\n');
+  assert.equal(R.lerRespostas(arq).length, 3, 'linha quebrada fica fora');
+  assert.equal(R.pendentes(R.lerRespostas(arq)).length, 3);
+
+  const com = R.anexarRespostas([pedido, { id: 'outro' }], R.lerRespostas(arq));
+  assert.deepEqual(com[0].resposta, { texto: 'espera', ts: '2026-01-02T10:01:00.000Z', entregue: false }, 'vale a última');
+  assert.equal(com[1].resposta, undefined);
+
+  assert.equal(R.marcarEntregue(['abc123'], { arquivo: arq }), 2);
+  assert.equal(R.marcarEntregue(['abc123'], { arquivo: arq }), 0, 'já entregue não conta de novo');
+  assert.deepEqual(R.pendentes(R.lerRespostas(arq)).map((r) => r.pedido_id), ['zzz999']);
+  assert.equal(R.anexarRespostas([pedido], R.lerRespostas(arq))[0].resposta.entregue, true);
+
+  const longa = { ...l, pergunta: 'p'.repeat(200), resposta: 'faz assim\ne depois manda' };
+  assert.equal(R.linhaVigia(l), 'RESPOSTA abc123 alfa sess-1 :: Mando o rascunho? => Sim');
+  assert.match(R.linhaVigia(longa), /^RESPOSTA abc123 alfa sess-1 :: p{79}… => faz assim e depois manda$/);
+  assert.equal(R.linhaVigia({ pedido_id: 'q1w2e3', pergunta: 'x', resposta: 'y' }), 'RESPOSTA q1w2e3 - - :: x => y');
+});
+
+test('respostas.mjs --vigiar: pendentes primeiro, depois uma linha por resposta nova, sem sair', async () => {
+  const estado = join(TMP, 'estado-vigia');
+  const arq = join(estado, 'mestra', 'respostas.jsonl');
+  const base = { sessao: 's-v', sessao_nome: '', conta: '', frente: 'alfa', entregue: false };
+  R.gravarResposta({ ...base, ts: '2026-01-02T10:00:00.000Z', pedido_id: 'aaa111', pergunta: 'Primeira?', resposta: 'Sim' }, arq);
+  R.gravarResposta({ ...base, ts: '2026-01-02T10:00:01.000Z', pedido_id: 'bbb222', pergunta: 'Já entregue?', resposta: 'Não', entregue: true }, arq);
+  const filho = spawn(process.execPath, [join(import.meta.dirname, 'respostas.mjs'), '--vigiar', '--intervalo', '200'], {
+    env: { ...process.env, SINAPSE_ESTADO: estado },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let saida = '';
+  filho.stdout.on('data', (d) => (saida += d));
+  const esperar = async (pred, ms = 5000) => {
+    const fim = Date.now() + ms;
+    while (!pred() && Date.now() < fim) await new Promise((r) => setTimeout(r, 50));
+  };
+  try {
+    await esperar(() => saida.includes('aaa111'));
+    R.gravarResposta({ ...base, ts: '2026-01-02T10:00:02.000Z', pedido_id: 'ccc333', pergunta: 'Nova?', resposta: 'depois da call' }, arq);
+    await esperar(() => saida.includes('ccc333'));
+    assert.equal(filho.exitCode, null, 'segue rodando');
+    assert.deepEqual(saida.trim().split(/\r?\n/), [
+      'RESPOSTA aaa111 alfa s-v :: Primeira? => Sim',
+      'RESPOSTA ccc333 alfa s-v :: Nova? => depois da call',
+    ]);
+  } finally {
+    filho.kill();
+  }
+});

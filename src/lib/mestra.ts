@@ -52,6 +52,8 @@ export interface PedidoMestra {
   inteiro: string;
   ts: string;
   origem: 'relato' | 'relato-antigo' | 'hook' | 'viva';
+  /** O que o Pedro respondeu pelo painel (scripts/mestra/respostas.mjs); some com o --resolvido da sessão. */
+  resposta?: { texto: string; ts: string; entregue: boolean };
 }
 
 export type EstadoSessao = 'trabalhando' | 'parada' | 'esperando' | 'fechada';
@@ -116,6 +118,21 @@ export async function resolverPedido(id: string): Promise<void> {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ id }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error || r.statusText);
+}
+
+/** Respostas de um toque, além de Sim e Não. */
+export const ATALHOS_RESPOSTA = ['manda', 'espera', 'depois da call'];
+export const RESPOSTA_MAX = 500;
+
+/** O Pedro responde um pedido; a sessão mestra entrega à sessão dona (respostas.mjs --vigiar). */
+export async function responderPedido(id: string, resposta: string): Promise<void> {
+  const r = await fetch('/api/mestra/responder', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id, resposta }),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) throw new Error(j.error || r.statusText);
