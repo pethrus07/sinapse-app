@@ -65,6 +65,9 @@ export function rotuloCurto(nome: string, n = 16): string {
 export const colunaDoEstado = (e: CartaoSessao['estado']): Coluna =>
   e === 'esperando' ? 'esperando' : e === 'trabalhando' ? 'andando' : 'parado';
 
+/** Cartão em que o pedido aparece: o de quem pediu, ou o da frente dele quando veio pela mestra. */
+export const blocoDoPedido = (p: Pick<PedidoMestra, 'bloco' | 'sessao'>) => p.bloco || p.sessao;
+
 export interface BlocoQuadro {
   sessao: CartaoSessao;
   /** o que espera o Pedro (sem resposta ou vencido) */
@@ -73,6 +76,8 @@ export interface BlocoQuadro {
   respondidos: PedidoMestra[];
   /** todos os pedidos que esperam são respostas vencidas: âmbar mais fraco, selo "não executada" */
   vencido: boolean;
+  /** quantos dos pedidos do bloco (esperando + respondidos) a mestra abriu em nome desta frente: selo "pela mestra" */
+  pelaMestra: number;
 }
 
 /** Agrupa as sessões do painel nas 3 colunas. Pedido respondido não conta como "esperando você": a sessão
@@ -82,15 +87,15 @@ export interface BlocoQuadro {
 export function colunasDoQuadro(painel: PainelVistas): Record<Coluna, BlocoQuadro[]> {
   const out: Record<Coluna, BlocoQuadro[]> = { esperando: [], andando: [], parado: [] };
   for (const s of painel.sessoes) {
-    const pedidos = painel.esperando.filter((p) => p.sessao === s.sessao && p.situacao !== 'respondido');
-    const respondidos = [...painel.esperando, ...(painel.respondidos || [])].filter((p) => p.sessao === s.sessao && p.situacao === 'respondido');
+    const pedidos = painel.esperando.filter((p) => blocoDoPedido(p) === s.sessao && p.situacao !== 'respondido');
+    const respondidos = [...painel.esperando, ...(painel.respondidos || [])].filter((p) => blocoDoPedido(p) === s.sessao && p.situacao === 'respondido');
     const col: Coluna = pedidos.length
       ? 'esperando'
       : respondidos.length
         ? 'andando'
         : colunaDoEstado(s.estado === 'esperando' ? 'parada' : s.estado);
     const vencido = pedidos.length > 0 && pedidos.every((p) => p.situacao === 'vencido');
-    out[col].push({ sessao: s, pedidos, respondidos, vencido });
+    out[col].push({ sessao: s, pedidos, respondidos, vencido, pelaMestra: [...pedidos, ...respondidos].filter((p) => p.pelaMestra).length });
   }
   const ms = (t: string) => Date.parse(t || '') || 0;
   const maisAntigo = (b: BlocoQuadro) => Math.min(...b.pedidos.map((p) => ms(p.ts)));
@@ -222,7 +227,8 @@ export function linhaDoDia(eventos: EventoMestra[], sessoes: CartaoSessao[], ago
 
   const faixas: FaixaSessao[] = [];
   for (const s of sessoes) {
-    const meus = hoje.filter(({ e }) => (e.sessao || 'relato-' + (e.frente || 'sem-frente')) === s.sessao);
+    // relato de OUTRA frente (a mestra pedindo em nome dela) não é trabalho desta sessão: o pedido está na faixa da frente dele
+    const meus = hoje.filter(({ e }) => !e.deFora && (e.sessao || 'relato-' + (e.frente || 'sem-frente')) === s.sessao);
     const blocos: { de: number; ate: number }[] = [];
     const esperas: number[] = [];
     const toques: number[] = [];
@@ -241,6 +247,9 @@ export function linhaDoDia(eventos: EventoMestra[], sessoes: CartaoSessao[], ago
         if (hook) ultimaParada = e.tipo === 'fim' ? null : t;
       } else if (aberto === null) aberto = t;
     }
+    // pedido aberto pela mestra em nome da frente desta faixa: passou a esperar você na hora do pedido
+    for (const p of pedidos) if (p.pelaMestra && blocoDoPedido(p) === s.sessao && p.situacao !== 'respondido') esperas.push(Date.parse(p.ts));
+    esperas.sort((a, b) => a - b);
     const andando = s.estado === 'trabalhando';
     if (aberto !== null) blocos.push({ de: aberto, ate: andando ? Math.max(aberto, agora) : aberto });
     else if (andando && ultimaParada !== null) blocos.push({ de: ultimaParada, ate: agora });
@@ -253,7 +262,7 @@ export function linhaDoDia(eventos: EventoMestra[], sessoes: CartaoSessao[], ago
     }
     const respostas = [
       ...new Set(
-        [...pedidos.filter((p) => p.sessao === s.sessao).map((p) => p.resposta?.ts), ...(s.feitoHoje || []).map((f) => f.respostaTs)]
+        [...pedidos.filter((p) => blocoDoPedido(p) === s.sessao).map((p) => p.resposta?.ts), ...(s.feitoHoje || []).map((f) => f.respostaTs)]
           .map((t) => Date.parse(t || ''))
           .filter((t) => t >= inicioDia && t < fimDia),
       ),

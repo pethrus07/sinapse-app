@@ -434,6 +434,7 @@ test('respostas: montar, gravar, anexar ao pedido, entregar e linha do vigia', (
   assert.equal(R.linhaVigia(l), 'RESPOSTA abc123 alfa sess-1 :: Mando o rascunho? => Sim');
   assert.match(R.linhaVigia(longa), /^RESPOSTA abc123 alfa sess-1 :: p{79}… => faz assim e depois manda$/);
   assert.equal(R.linhaVigia({ pedido_id: 'q1w2e3', pergunta: 'x', resposta: 'y' }), 'RESPOSTA q1w2e3 - - :: x => y');
+  assert.equal(R.linhaVigia({ ...l, via: 'mestra', destino: 'aaaa1111-x' }), 'RESPOSTA abc123 alfa sess-1 [pela-mestra] :: Mando o rascunho? => Sim');
 });
 
 test('respostas.mjs --vigiar: pendentes primeiro, depois uma linha por resposta nova, sem sair', async () => {
@@ -464,4 +465,208 @@ test('respostas.mjs --vigiar: pendentes primeiro, depois uma linha por resposta 
   } finally {
     filho.kill();
   }
+});
+
+/* ---------------- frente fixa, recusa de frente errada, pedido pela mestra e fonte (16/12/2026) ---------------- */
+
+const { frenteFixaDaSessao, pedidoDeFora } = await import('./nucleo.mjs');
+const { frenteDoRelato } = await import('./relatar.mjs');
+
+const relatarComo = (sessao, args, extra = {}) => montarRelato(lerArgs(args), { mapa, conta: 'conta2', env: { CLAUDE_CODE_SESSION_ID: sessao }, ...extra });
+
+test('frente fixa: id em sessoes ou dona vale; fora do mapa é vazio; a dona basta', () => {
+  assert.equal(frenteFixaDaSessao('aaaa1111-0000-0000-0000-000000000000', mapa), 'alfa');
+  assert.equal(frenteFixaDaSessao('BBBB2222', mapa), 'beta');
+  assert.equal(frenteFixaDaSessao('zzzz9999-x', mapa), '');
+  assert.equal(frenteFixaDaSessao('', mapa), '');
+  assert.equal(frenteFixaDaSessao('s-curta', mapa), '');
+  // dona que não está na lista de sessoes também fixa a frente
+  const soDona = lerMapaDeTexto('```mestra\n{ "frentes": [ { "id": "delta", "nome": "Delta", "sessoes": [], "dona": "dddd4444" } ] }\n```');
+  assert.equal(frenteFixaDaSessao('dddd4444-1', soDona), 'delta');
+  assert.equal(frenteDe({ sessao: 'dddd4444-1' }, soDona).id, 'delta');
+});
+
+test('relatar recusa --frente diferente da frente da sessão no mapa, e diz a quem pedir', () => {
+  // sessão da beta relatando pela alfa
+  assert.throws(
+    () => relatarComo('bbbb2222-x', ['--frente', 'alfa', '--precisa', 'Mando?']),
+    (e) => {
+      assert.match(e.message, /este pedido é da frente "alfa", mas esta sessão é da frente "beta"/);
+      assert.match(e.message, /Peça à sessão dona da frente alfa \(aaaa1111\)/);
+      assert.match(e.message, /--para-frente alfa --origem mestra/);
+      return true;
+    },
+  );
+  // vale para qualquer relato, não só para o --precisa, e para o formato antigo
+  assert.throws(() => relatarComo('bbbb2222-x', ['--frente', 'alfa', '--agora', 'x']), /da frente "alfa"/);
+  assert.throws(() => relatarComo('bbbb2222-x', ['--frente', 'alfa', '--tipo', 'fez', '--texto', 't']), /da frente "alfa"/);
+  assert.throws(() => relatarComo('aaaa1111-x', ['--frente', 'beta', '--estado', 'parada']), /da frente "beta"/);
+  // a própria frente passa; sessão fora do mapa e sem id relatam por qualquer frente, como antes
+  assert.equal(relatarComo('bbbb2222-x', ['--frente', 'beta', '--agora', 'x']).ev.frente, 'beta');
+  assert.equal(relatarComo('zzzz9999-x', ['--frente', 'alfa', '--agora', 'x']).ev.frente, 'alfa');
+  assert.equal(relatarComo('', ['--frente', 'gama', '--agora', 'x']).ev.frente, 'gama');
+  assert.throws(() => relatarComo('bbbb2222-x', ['--agora', 'x']), /falta --frente/);
+  // frente sem dona: a mensagem não inventa uma
+  assert.throws(() => relatarComo('aaaa1111-x', ['--frente', 'beta', '--agora', 'x']), (e) => !/\(\)/.test(e.message) && /dona da frente beta que o relate/.test(e.message));
+});
+
+test('relatar --para-frente: só a mestra, com --origem mestra, --fonte e --precisa; o pedido sai com a frente dele', () => {
+  const ok = relatarComo('bbbb2222-x', ['--para-frente', 'alfa', '--origem', 'mestra', '--fonte', 'CARD-1', '--precisa', 'Reabro o card?']);
+  assert.equal(ok.ev.frente, 'alfa');
+  assert.equal(ok.ev.grupo, 'Grupo A');
+  assert.equal(ok.ev.via, 'mestra');
+  assert.equal(ok.ev.sessao, 'bbbb2222-x', 'a sessão que pediu continua sendo a da mestra');
+  assert.equal(ok.ev.estado, 'esperando');
+  assert.equal(ok.ev.precisa[0].fonte, 'CARD-1');
+  assert.equal(ok.aviso, '');
+  assert.throws(() => relatarComo('bbbb2222-x', ['--para-frente', 'alfa', '--fonte', 'x', '--precisa', 'p']), /exige --origem mestra/);
+  assert.throws(() => relatarComo('bbbb2222-x', ['--origem', 'mestra', '--frente', 'beta', '--agora', 'x']), /só vale com --para-frente/);
+  assert.throws(() => relatarComo('bbbb2222-x', ['--para-frente', 'alfa', '--origem', 'outra', '--fonte', 'x', '--precisa', 'p']), /só aceita "mestra"/);
+  assert.throws(() => relatarComo('bbbb2222-x', ['--para-frente', 'alfa', '--origem', 'mestra', '--precisa', 'p']), /exige --fonte/);
+  assert.throws(() => relatarComo('bbbb2222-x', ['--para-frente', 'alfa', '--origem', 'mestra', '--fonte', 'x']), /falta --precisa/);
+  assert.throws(() => relatarComo('bbbb2222-x', ['--para-frente', 'nao-existe', '--origem', 'mestra', '--fonte', 'x', '--precisa', 'p']), /não está no MESTRA/);
+  assert.throws(() => relatarComo('bbbb2222-x', ['--para-frente', 'alfa', '--frente', 'gama', '--origem', 'mestra', '--fonte', 'x', '--precisa', 'p']), /sem --frente/);
+  for (const k of ['--agora', '--feito', '--estado'])
+    assert.throws(() => relatarComo('bbbb2222-x', ['--para-frente', 'alfa', '--origem', 'mestra', '--fonte', 'x', '--precisa', 'p', k, 'y']), /só vale --precisa/);
+  // para a frente da própria sessão é relato comum (sem selo)
+  const propria = relatarComo('bbbb2222-x', ['--para-frente', 'beta', '--origem', 'mestra', '--fonte', 'x', '--precisa', 'p']);
+  assert.equal(propria.ev.via, undefined);
+  assert.equal(frenteDoRelato(lerArgs(['--frente', 'beta']), { mapa, sessao: 'bbbb2222-x' }).via, '');
+});
+
+test('relatar --fonte: uma para todos, uma por pedido, aviso quando falta, corta em 120', () => {
+  const um = relatarComo('aaaa1111-x', ['--frente', 'alfa', '--fonte', 'whatsapp:Fulano', '--precisa', 'Um?', '--precisa', 'Dois?']).ev;
+  assert.deepEqual(um.precisa.map((p) => p.fonte), ['whatsapp:Fulano', 'whatsapp:Fulano']);
+  const duas = relatarComo('aaaa1111-x', ['--frente', 'alfa', '--fonte', 'ata-12', '--fonte', 'CARD-9', '--precisa', 'Um?', '--precisa', 'Dois?']).ev;
+  assert.deepEqual(duas.precisa.map((p) => p.fonte), ['ata-12', 'CARD-9']);
+  assert.throws(() => relatarComo('aaaa1111-x', ['--frente', 'alfa', '--fonte', 'a', '--fonte', 'b', '--fonte', 'c', '--precisa', 'Um?', '--precisa', 'Dois?']), /uma por --precisa/);
+  const sem = relatarComo('aaaa1111-x', ['--frente', 'alfa', '--precisa', 'Um?']);
+  assert.match(sem.aviso, /falta --fonte/);
+  assert.equal(sem.ev.precisa[0].fonte, undefined);
+  assert.equal(relatarComo('aaaa1111-x', ['--frente', 'alfa', '--agora', 'só andando']).aviso, '', 'sem pedido não precisa de fonte');
+  assert.equal(relatarComo('aaaa1111-x', ['--frente', 'alfa', '--fonte', 'x'.repeat(300), '--precisa', 'p']).ev.precisa[0].fonte.length, 120);
+  assert.equal(relatarComo('aaaa1111-x', ['--frente', 'alfa', '--tipo', 'espera-ok', '--texto', 't', '--pede', 'p', '--fonte', 'CARD-1']).ev.fonte, 'CARD-1');
+});
+
+const diaDe = (h, m = 0) => new Date(2026, 0, 2, h, m).getTime();
+const AGORA = diaDe(15);
+const tsAntes = (min) => new Date(AGORA - min * 60000).toISOString();
+const hook = (sessao, tipo, min, extra = {}) => ({ ts: tsAntes(min), sessao, tipo, origem: 'hook', ...extra });
+// evento do jeito que o relatar.mjs antigo gravava: a sessão da beta relatando com --frente alfa
+const relatoErrado = (min = 20) => ({
+  ts: tsAntes(min), sessao: 'bbbb2222-x', conta: 'conta2', titulo: 'Central · Mestra falsa', grupo: 'Grupo A', frente: 'alfa', tipo: 'espera-ok', estado: 'esperando',
+  agora: 'texto da alfa que não é da mestra', feito: ['feito da alfa'], precisa: [{ id: 'leg001', texto: 'Reabro o card?' }], texto: 'x', pede: 'Reabro o card?', ref: '', origem: 'relato',
+});
+
+test('painel: frente da sessão é a do mapa; o pedido de outra frente vai para o cartão da frente dele', () => {
+  const eventos = [
+    hook('aaaa1111-x', 'inicio', 60, { titulo: 'Central Alfa · Sessão da alfa', frente: 'alfa' }),
+    hook('bbbb2222-x', 'inicio', 55, { titulo: 'Central · Mestra falsa', frente: 'beta' }),
+    relatoErrado(20),
+    hook('bbbb2222-x', 'parou', 19, { frente: 'beta', texto: 'fala da mestra' }),
+  ];
+  const p = painel(mapa, eventos, [], { agora: AGORA });
+  const por = Object.fromEntries(p.sessoes.map((s) => [s.sessao, s]));
+
+  // a sessão da beta continua beta, não esperando, sem o texto nem o feito da alfa
+  assert.equal(por['bbbb2222-x'].frente, 'beta');
+  assert.equal(por['bbbb2222-x'].frenteNome, 'Beta');
+  assert.notEqual(por['bbbb2222-x'].estado, 'esperando');
+  assert.equal(por['bbbb2222-x'].agora, 'fala da mestra');
+  assert.deepEqual(por['bbbb2222-x'].feitoHoje, []);
+  // o pedido é da alfa, quem pediu foi a mestra, e aparece no cartão da dona da alfa
+  assert.equal(p.esperando.length, 1);
+  const ped = p.esperando[0];
+  assert.deepEqual([ped.id, ped.frente, ped.frenteNome, ped.sessao, ped.sessaoNome, ped.bloco, ped.pelaMestra, ped.fonte], ['leg001', 'alfa', 'Alfa', 'bbbb2222-x', 'Mestra falsa', 'aaaa1111-x', true, '']);
+  assert.equal(por['aaaa1111-x'].estado, 'esperando');
+  assert.equal(por['aaaa1111-x'].frente, 'alfa');
+  assert.doesNotThrow(() => JSON.stringify(p));
+
+  // a sessão que pediu pode fechar tudo dela: o pedido pela mestra é dela
+  const f = painel(mapa, [...eventos, montarResolvido({ resolvido: 'tudo', sessao: 'bbbb2222-x' }, { agora: new Date(AGORA - 5 * 60000), env: {} })], [], { agora: AGORA });
+  assert.equal(f.esperando.length, 0);
+  assert.equal(f.sessoes.find((s) => s.sessao === 'aaaa1111-x').estado, 'trabalhando', 'a alfa deixa de esperar: volta ao que o hook dela diz');
+});
+
+test('painel: --para-frente grava o pedido com a frente, a fonte e o selo; o relato da mestra segue o dela', () => {
+  const a = montarRelato(lerArgs(['--para-frente', 'alfa', '--origem', 'mestra', '--fonte', 'whatsapp:Fulano', '--precisa', 'Mando o rascunho?']), {
+    mapa, conta: 'conta2', agora: new Date(AGORA - 20 * 60000), env: { CLAUDE_CODE_SESSION_ID: 'bbbb2222-x' }, nome: 'Central · Mestra falsa',
+  }).ev;
+  const dela = montarRelato(lerArgs(['--frente', 'beta', '--agora', 'distribuindo', '--feito', 'li a ata']), {
+    mapa, conta: 'conta2', agora: new Date(AGORA - 10 * 60000), env: { CLAUDE_CODE_SESSION_ID: 'bbbb2222-x' }, nome: 'Central · Mestra falsa',
+  }).ev;
+  const eventos = [hook('aaaa1111-x', 'inicio', 60, { titulo: 'Central Alfa · A', frente: 'alfa' }), a, dela];
+  assert.equal(pedidoDeFora(a, mapa), true);
+  assert.equal(pedidoDeFora(dela, mapa), false);
+  const p = painel(mapa, eventos, [], { agora: AGORA });
+  const por = Object.fromEntries(p.sessoes.map((s) => [s.sessao, s]));
+  assert.equal(por['bbbb2222-x'].estado, 'trabalhando', 'o pedido pela mestra não deixa a mestra esperando: vale o relato dela');
+  assert.equal(por['bbbb2222-x'].agora, 'distribuindo');
+  assert.deepEqual(por['bbbb2222-x'].feitoHoje.map((x) => x.texto), ['li a ata']);
+  const ped = p.esperando[0];
+  assert.deepEqual([ped.frente, ped.sessao, ped.bloco, ped.pelaMestra, ped.fonte, ped.texto], ['alfa', 'bbbb2222-x', 'aaaa1111-x', true, 'whatsapp:Fulano', 'Mando o rascunho?']);
+  assert.equal(por['aaaa1111-x'].estado, 'esperando');
+  // sessão fora do mapa também: só o `via: mestra` conta
+  const fora = painel(mapa, [{ ...a, sessao: 'zzzz9999-x' }, { ...dela, sessao: 'zzzz9999-x', frente: 'beta' }], [], { agora: AGORA });
+  assert.equal(fora.esperando[0].pelaMestra, true);
+  assert.equal(fora.sessoes.find((s) => s.sessao === 'zzzz9999-x').frente, 'beta');
+  assert.equal(fora.sessoes.find((s) => s.sessao === 'zzzz9999-x').estado, 'trabalhando');
+});
+
+test('painel: onde o pedido pela mestra aparece (dona, senão a mais recente da frente, senão um cartão da frente)', () => {
+  const pedido = (min = 20) => ({ ...relatoErrado(min), sessao: 'bbbb2222-x' });
+  // 1) a dona e outra sessão da alfa (mais recente): vence a dona
+  const mapaDuas = lerMapaDeTexto(MD.replace('"sessoes": ["aaaa1111"]', '"sessoes": ["aaaa1111", "aaaa5555"]'));
+  const comDuas = painel(mapaDuas, [hook('aaaa1111-x', 'inicio', 120), hook('aaaa5555-x', 'inicio', 30), pedido()], [], { agora: AGORA });
+  assert.equal(comDuas.esperando[0].bloco, 'aaaa1111-x');
+  // 2) sem a dona nos eventos: a mais recente da frente
+  const semDona = painel(mapaDuas, [hook('aaaa5555-x', 'inicio', 30), pedido()], [], { agora: AGORA });
+  assert.equal(semDona.esperando[0].bloco, 'aaaa5555-x');
+  // 3) nenhuma sessão da alfa: um cartão da própria frente, com o nome dela, esperando
+  const nenhuma = painel(mapa, [pedido()], [], { agora: AGORA });
+  const cartao = nenhuma.sessoes.find((s) => s.sessao === 'frente:alfa');
+  assert.equal(nenhuma.esperando[0].bloco, 'frente:alfa');
+  assert.deepEqual([cartao.nome, cartao.frente, cartao.frenteNome, cartao.estado, cartao.viva], ['Alfa', 'alfa', 'Alfa', 'esperando', false]);
+  assert.equal(cartao.ultimoTs, tsAntes(20));
+  // sessão da frente viva sem evento também serve
+  const viva = painel(mapa, [pedido()], [{ sessionId: 'aaaa1111-0000', name: 'Central Alfa · viva', status: 'idle', conta: 'conta2' }], { agora: AGORA });
+  assert.equal(viva.esperando[0].bloco, 'aaaa1111-0000');
+  assert.equal(viva.esperando[0].blocoConta, 'conta2');
+  assert.notEqual(viva.sessoes.find((s) => s.sessao === 'bbbb2222-x').estado, 'esperando');
+});
+
+test('painel: pedido pela mestra respondido e fechado vira "feito hoje" no cartão da frente', () => {
+  const eventos = [hook('aaaa1111-x', 'inicio', 60, { titulo: 'Central Alfa · A', frente: 'alfa' }), relatoErrado(40), montarResolvido({ resolvido: 'leg001' }, { agora: new Date(AGORA - 5 * 60000), env: {} })];
+  const respostas = [{ ts: tsAntes(30), pedido_id: 'leg001', sessao: 'bbbb2222-x', resposta: 'Sim', entregue: true }];
+  const p = painel(mapa, eventos, [], { agora: AGORA, respostas });
+  assert.equal(p.esperando.length + p.respondidos.length, 0);
+  const a = p.sessoes.find((s) => s.sessao === 'aaaa1111-x');
+  assert.deepEqual(a.feitoHoje.map((x) => [x.texto, x.resposta]), [['Reabro o card?', 'Sim']]);
+  assert.equal(p.sessoes.find((s) => s.sessao === 'bbbb2222-x').feitoHoje.length, 0);
+});
+
+test('painel: sessão fora do mapa segue o último relato; no mapa nunca muda', () => {
+  const rel = (sessao, frente, min) => ({ ...relatoErrado(min), sessao, frente, precisa: [{ id: 'p' + min, texto: 'x' }] });
+  const p = painel(mapa, [rel('zzzz9999-x', 'alfa', 30), rel('zzzz9999-x', 'beta', 10)], [], { agora: AGORA });
+  assert.equal(p.sessoes.find((s) => s.sessao === 'zzzz9999-x').frente, 'beta');
+  const q = painel(mapa, [rel('bbbb2222-x', 'alfa', 30), rel('bbbb2222-x', 'gama', 10)], [{ sessionId: 'bbbb2222-x', name: 'qualquer', status: 'idle' }], { agora: AGORA });
+  assert.equal(q.sessoes.find((s) => s.sessao === 'bbbb2222-x').frente, 'beta');
+});
+
+test('retrato: a sessão fica na frente do mapa e o pedido de outra frente não entra na frente dela', () => {
+  const frentes = retrato(mapa, [hook('bbbb2222-x', 'inicio', 50, { frente: 'beta' }), relatoErrado(20)], []);
+  const alfa = frentes.find((f) => f.id === 'alfa');
+  const beta = frentes.find((f) => f.id === 'beta');
+  assert.equal(alfa.sessoes.length, 0);
+  assert.equal(alfa.esperaOk.length, 0);
+  assert.deepEqual(beta.sessoes.map((s) => s.sessao), ['bbbb2222-x']);
+  assert.equal(beta.esperaOk.length, 0);
+});
+
+test('respostas: pedido pela mestra leva via, destino e fonte; o comum fica como era', () => {
+  const comum = R.montarResposta({ id: 'abc123', sessao: 's', frente: 'alfa', texto: 'p' }, 'Sim');
+  assert.equal(comum.via, undefined);
+  assert.equal(comum.fonte, undefined);
+  const pm = R.montarResposta({ id: 'abc124', sessao: 'bbbb2222-x', frente: 'alfa', texto: 'p', pelaMestra: true, bloco: 'aaaa1111-x', fonte: 'CARD-1' }, 'Sim');
+  assert.deepEqual([pm.via, pm.destino, pm.fonte, pm.sessao, pm.frente], ['mestra', 'aaaa1111-x', 'CARD-1', 'bbbb2222-x', 'alfa']);
 });

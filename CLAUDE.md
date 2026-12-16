@@ -163,6 +163,27 @@ VAULT_PATH=/caminho npm run dev   # README.md:39 — vault em outro lugar
   `--resolvido`, volta a `esperando` com `selo: 'nao-executada'` (âmbar fraco `COR_VENCIDO`). O `resolvido` de
   pedido respondido entra no `feitoHoje` com `resposta`/`respostaTs` (gaveta: "Feito hoje"); a Linha do dia marca a
   hora da resposta. `/api/mestra/responder` aceita também pedido de `respondidos` ("Corrigir"). Prints `27…30-mestra-*.png`.
+  **Frente fixa e origem do pedido** (16/12/2026, o Pedro: "isso aqui não é dessa frente", "está misturando as bolas": a mestra
+  relatava com `--frente <outra frente>`, o último relato virava a frente do bloco dela e o pedido ficava "na sessão do
+  alinhamento geral"). Regras: (1) a frente da SESSÃO vem do mapa (`frenteFixaDaSessao` em `nucleo.mjs`: id em `sessoes`
+  ou `dona`) e nunca muda com o relato; só sessão fora do mapa segue o último relato. (2) `relatar.mjs` RECUSA `--frente`
+  diferente da frente da sessão ("este pedido é da frente X; peça à sessão dona da frente X"), em qualquer formato de relato;
+  a única saída é a mestra abrir o pedido em nome da frente: `--para-frente X --origem mestra --fonte "..." --precisa "..."`
+  (só `--precisa`; `--agora/--feito/--estado` são da própria sessão e ficam de fora; grava `via: 'mestra'`). (3) `--fonte` =
+  de onde veio o pedido (id de card, id de ata, `whatsapp:<conversa>`, `sessão`): uma para todos os `--precisa` ou uma por
+  `--precisa`, guardada em `precisa[].fonte`; sem ela o relato sai com aviso, com `--para-frente` é obrigatória. (4)
+  `painel.mjs`: cada pedido tem a SUA `frente`; `sessao`/`sessaoNome` = quem pediu; `bloco` = o cartão onde aparece (o de quem
+  pediu, ou, no pedido de outra frente, o da dona da frente dele, senão a sessão mais recente da frente, senão um cartão
+  `frente:<id>` só com o nome da frente); `pelaMestra`, `fonte`, `blocoConta`. O relato de outra frente (`pedidoDeFora` em
+  `nucleo.mjs`: sessão no mapa com `frente` diferente da dela, ou `via: 'mestra'` fora do mapa) só abre pedidos: estado,
+  agora e feito dele NÃO entram no cartão de quem pediu. Isso conserta também os relatos antigos (dado gravado de antes).
+  `estado.mjs` marca o evento `deFora` para a Linha do dia (o pedido vira losango na faixa da frente dele). UI: o bloco do
+  Quadro mostra o selo "pela mestra" (`mv-pela-mestra`) e a gaveta, em cada pedido, Frente · Pedido por · De onde veio
+  (`mv-origem`); "Abrir sessão" abre a sessão do BLOCO (a da frente), não a de quem pediu. `respostas.jsonl` ganha `via`,
+  `destino` e `fonte` nos pedidos pela mestra (`sessao` segue sendo a mestra: ela entrega a resposta à sessão dona da
+  frente). Testes: `mestra.test.mjs` (recusa, `--para-frente`, `--fonte`, frente fixa, bloco do pedido) e `mestraVistas.test.ts`;
+  e2e "Frente fixa" em `mestra.spec.ts` (dados falsos; prints `31…35-mestra-frente-fixa-*.png`). Armadilha: `nucleo.mjs` é
+  CRLF e os outros arquivos da mestra, LF: patch por script que normaliza o fim de linha.
 - `e2e/tests/frentes.spec.ts` escreve numa **cópia temporária** do vault: sobe um Vite próprio na
   porta 5174 com `VAULT_PATH` (a cópia), `INDEX_OUT` (índice fora de `src/data`) e `PROJETOS_PATH`
   (as pastas reais, só leitura do git), e no fim confere que o `git status` do vault real não mudou.

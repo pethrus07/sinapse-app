@@ -4,7 +4,7 @@
 //   (sem --frentes: o painel curto, o que espera você e uma linha por sessão de hoje)
 //
 // Por frente: última atividade, quantas vivas, o que espera OK do Pedro, o que travou.
-import { lerMapa, lerEventos, vivasDasContas, retrato, DIAS_PAINEL } from './nucleo.mjs';
+import { lerMapa, lerEventos, vivasDasContas, retrato, pedidoDeFora, DIAS_PAINEL } from './nucleo.mjs';
 import { lerArgs } from './relatar.mjs';
 import { painel } from './painel.mjs';
 import { lerRespostas } from './respostas.mjs';
@@ -13,7 +13,8 @@ import { lerRespostas } from './respostas.mjs';
 export function coletar({ dias = DIAS_PAINEL, vivas, vault } = {}) {
   const mapa = vault ? lerMapa(vault) : lerMapa();
   const desde = Date.now() - dias * 86_400_000;
-  const eventos = lerEventos(desde);
+  // relato de OUTRA frente que não a da sessão (pedido da mestra em nome dela): o painel o leva para o cartão da frente dele
+  const eventos = lerEventos(desde).map((ev) => (pedidoDeFora(ev, mapa) ? { ...ev, deFora: true } : ev));
   const v = vivas ?? vivasDasContas(mapa);
   // as respostas do Pedro pelo painel mudam a situação do pedido (respondido / vencido) e o "feito hoje"
   const p = painel(mapa, eventos, v, { respostas: lerRespostas() });
@@ -35,7 +36,7 @@ export function textoPainel(p) {
   if (p.esperando.length) {
     l.push('ESPERANDO VOCÊ');
     for (const e of p.esperando) {
-      l.push(`  [${e.id}] ${e.frenteNome}: ${e.texto}  (${quando(e.ts)})`);
+      l.push(`  [${e.id}] ${e.frenteNome}: ${e.texto}  (${quando(e.ts)})${e.pelaMestra ? ' · pela mestra' : ''}${e.fonte ? ' · fonte: ' + e.fonte : ''}`);
       if (e.resposta) l.push(`         respondido ${quando(e.resposta.ts)}, ainda não executado${e.resposta.entregue ? ' (entregue)' : ''}: ${e.resposta.texto}`);
     }
     l.push('');

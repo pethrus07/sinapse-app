@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 
@@ -391,6 +391,124 @@ test('A sessão fecha com --resolvido: o respondido sai de Andando e entra no "f
   const feito = gaveta.getByTestId('mv-feito').filter({ hasText: 'pedido antigo falso' })
   await expect(feito).toHaveCount(1)
   await expect(feito).toContainText('você respondeu "faz só a parte falsa e me mostra" às')
+})
+
+test('Frente fixa: relato pela frente errada é recusado; pedido da mestra aparece no bloco da frente, com o selo, a sessão que pediu e a fonte', async ({ page }) => {
+  const erros: string[] = []
+  page.on('pageerror', (e) => erros.push(String(e)))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const [a, b] = frentes.filter((f) => f.dona)
+  const mestraFalsa = `${b.dona}-0000-4000-8000-000000000000` // sessão dona da frente B no mapa: faz o papel da mestra
+  const arq = join(TMP, 'estado', 'mestra', 'eventos.jsonl')
+  const relatar = (...args: string[]) => {
+    try {
+      const out = execFileSync(process.execPath, [join(process.cwd(), '..', 'scripts', 'mestra', 'relatar.mjs'), ...args, '--nome', 'Central falsa · Mestra falsa', '--sem-aviso'], {
+        env: {
+          ...process.env, VAULT_PATH: VAULT, SINAPSE_ESTADO: join(TMP, 'estado'), SINAPSE_MESTRA_SEM_POST: '1', SINAPSE_MESTRA_SEM_AVISO: '1',
+          SINAPSE_MESTRA_AGENTES: join(TMP, 'mestra-agentes.json'), CLAUDE_CODE_SESSION_ID: mestraFalsa,
+        },
+        encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+      })
+      return { status: 0, out, err: '' }
+    } catch (e: any) {
+      return { status: e.status as number, out: String(e.stdout || ''), err: String(e.stderr || '') }
+    }
+  }
+  // a sessão da frente B tenta relatar pela frente A: recusado, e nada é gravado
+  const antes = readFileSync(arq, 'utf8')
+  const recusa = relatar('--frente', a.id, '--precisa', 'Pedido da frente errada falso?')
+  expect(recusa.status).toBe(1)
+  expect(recusa.err).toContain(`este pedido é da frente "${a.id}", mas esta sessão é da frente "${b.id}"`)
+  expect(recusa.err).toContain(`Peça à sessão dona da frente ${a.id} (${a.dona})`)
+  expect(recusa.err).toContain(`--para-frente ${a.id} --origem mestra`)
+  expect(readFileSync(arq, 'utf8')).toBe(antes)
+  // --para-frente sem a fonte também é recusado
+  expect(relatar('--para-frente', a.id, '--origem', 'mestra', '--precisa', 'Sem fonte falso?').err).toContain('exige --fonte')
+  expect(readFileSync(arq, 'utf8')).toBe(antes)
+
+  // o que é da própria frente passa; o pedido em nome da frente A passa com a origem e a fonte
+  expect(relatar('--frente', b.id, '--agora', 'distribuindo o falso', '--feito', 'li a ata falsa').status).toBe(0)
+  const aberto = relatar('--para-frente', a.id, '--origem', 'mestra', '--fonte', 'CARD-FALSO-9', '--precisa', 'Pedido da frente A aberto pela mestra falsa?')
+  expect(aberto.status).toBe(0)
+  expect(aberto.out).toContain(`pedido aberto pela mestra na frente [${a.id}]`)
+  // relato do jeito antigo (a mestra com --frente da outra frente, sem a origem): o painel também o leva para a frente dele
+  appendFileSync(
+    arq,
+    JSON.stringify({
+      ts: new Date(Date.now() - 2 * 60000).toISOString(), sessao: mestraFalsa, conta: 'principal', titulo: 'Central falsa · Mestra falsa', frente: a.id, tipo: 'espera-ok',
+      estado: 'esperando', agora: 'texto da frente A que não é da mestra', feito: ['feito da frente A'], precisa: [{ id: 'leg999', texto: 'Pedido antigo da frente A falso?' }], texto: 'x', pede: 'x', ref: '', origem: 'relato',
+    }) + '\n',
+  )
+
+  const j = await (await page.request.get('/api/mestra')).json()
+  const ped = j.painel.esperando.filter((p: any) => p.frente === a.id && p.pelaMestra)
+  expect(ped.map((p: any) => [p.texto, p.sessao, p.bloco, p.fonte]).sort()).toEqual(
+    [['Pedido antigo da frente A falso?', mestraFalsa, uuidDona, ''], ['Pedido da frente A aberto pela mestra falsa?', mestraFalsa, uuidDona, 'CARD-FALSO-9']].sort(),
+  )
+  const cartaoMestra = j.painel.sessoes.find((s: any) => s.sessao === mestraFalsa)
+  expect(cartaoMestra.frente).toBe(b.id) // a frente da sessão é a do mapa, mesmo com o relato de outra frente
+  expect(cartaoMestra.agora).toBe('distribuindo o falso')
+  expect(cartaoMestra.feitoHoje.map((x: any) => x.texto)).toEqual(['li a ata falsa'])
+
+  await page.goto('/#/frentes/sessoes')
+  const colEsp = page.getByTestId('mv-coluna-esperando')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('3 coisas esperam você') // F vencida + os dois da frente A
+  const blocoA = colEsp.getByTestId('mv-bloco').filter({ hasText: 'Sessão falsa A' })
+  await expect(blocoA).toHaveCount(1)
+  await expect(blocoA.locator('.mv-numero')).toHaveText('2')
+  await expect(blocoA.getByTestId('mv-pela-mestra')).toHaveText('pela mestra')
+  // o bloco da mestra falsa é da frente B e NÃO leva pedido nem selo
+  const blocoMestra = page.getByTestId('mv-quadro').getByTestId('mv-bloco').filter({ hasText: 'Mestra falsa' })
+  await expect(blocoMestra).toHaveCount(1)
+  await expect(blocoMestra.getByTestId('mv-pela-mestra')).toHaveCount(0)
+  await expect(blocoMestra.locator('.mv-numero')).toHaveCount(0)
+  await expect(colEsp.getByTestId('mv-bloco').filter({ hasText: 'Mestra falsa' })).toHaveCount(0)
+  await expect(blocoMestra.locator('.mv-bloco-frente')).not.toHaveText(new RegExp('^' + a.nome.split(/\s[(·—–]/)[0].slice(0, 8)))
+  await page.screenshot({ path: `${SHOTS}/31-mestra-frente-fixa-quadro.png`, fullPage: true })
+
+  // gaveta da frente A: frente, quem pediu (com o selo) e de onde veio
+  await blocoA.click()
+  const gaveta = page.getByTestId('mestra-gaveta')
+  const ped1 = gaveta.getByTestId('espera-ok').filter({ hasText: 'Pedido da frente A aberto pela mestra falsa?' })
+  await expect(gaveta.getByTestId('espera-ok')).toHaveCount(2)
+  await expect(ped1.getByTestId('mv-origem-frente')).toHaveText(a.nome)
+  await expect(ped1.getByTestId('mv-origem-sessao')).toContainText('Mestra falsa')
+  await expect(ped1.getByTestId('mv-origem-mestra')).toHaveText('pela mestra')
+  await expect(ped1.getByTestId('mv-origem-fonte')).toHaveText('CARD-FALSO-9')
+  const ped2 = gaveta.getByTestId('espera-ok').filter({ hasText: 'Pedido antigo da frente A falso?' })
+  await expect(ped2.getByTestId('mv-origem-fonte')).toHaveText('não informada')
+  await page.screenshot({ path: `${SHOTS}/32-mestra-frente-fixa-gaveta.png` })
+  // "Abrir sessão" abre a sessão da FRENTE (a dona), não a da mestra que pediu
+  const post = page.waitForResponse((r) => r.url().endsWith('/api/mestra/abrir'))
+  await ped1.getByRole('button', { name: 'Abrir sessão' }).click()
+  expect((await (await post).json()).sessao).toBe(uuidDona)
+  await page.keyboard.press('Escape')
+
+  // gaveta da mestra: sem os pedidos da frente A, com o "agora" e o feito dela
+  await blocoMestra.click()
+  await expect(gaveta.getByTestId('espera-ok')).toHaveCount(0)
+  await expect(gaveta.getByTestId('mv-agora-linha')).toHaveText('distribuindo o falso')
+  await expect(gaveta).not.toContainText('texto da frente A que não é da mestra')
+  await expect(gaveta.getByTestId('mv-feito')).toHaveCount(1)
+  await page.screenshot({ path: `${SHOTS}/33-mestra-frente-fixa-gaveta-mestra.png` })
+  await page.keyboard.press('Escape')
+
+  // mapa: o nó da frente A leva os pedidos; o nó da B não fica âmbar por causa deles
+  await page.getByRole('tab', { name: 'Mapa' }).click()
+  await expect(page.locator(`[data-testid="mv-no"][aria-label^="${a.nome}:"]`)).toHaveAttribute('data-estado', 'esperando')
+  await expect(page.locator(`[data-testid="mv-no"][aria-label^="${a.nome}:"]`)).toHaveAttribute('aria-label', /, 3 pedidos$/)
+  await expect(page.locator(`[data-testid="mv-no"][aria-label^="${b.nome}:"]`)).not.toHaveAttribute('data-estado', 'esperando')
+  await page.screenshot({ path: `${SHOTS}/34-mestra-frente-fixa-mapa.png`, fullPage: true })
+
+  // linha do dia: o pedido pela mestra vira losango na faixa da frente A; a faixa da mestra não ganha losango
+  await page.getByRole('tab', { name: 'Linha do dia' }).click()
+  const faixaA = page.getByTestId('mv-faixa').filter({ has: page.locator('title', { hasText: 'Sessão falsa A' }) })
+  const faixaMestra = page.getByTestId('mv-faixa').filter({ has: page.locator('title', { hasText: 'Mestra falsa' }) })
+  await expect(faixaA.getByTestId('mv-losango')).toHaveCount(3) // o de antes (resolvido) + os dois pedidos da mestra
+  await expect(faixaMestra).toHaveCount(1)
+  await expect(faixaMestra.getByTestId('mv-losango')).toHaveCount(0)
+  await page.screenshot({ path: `${SHOTS}/35-mestra-frente-fixa-linha.png`, fullPage: true })
+  expect(erros).toEqual([])
 })
 
 for (const vista of ['quadro', 'mapa', 'linha'] as const) {

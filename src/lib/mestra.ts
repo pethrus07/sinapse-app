@@ -13,6 +13,10 @@ export interface EventoMestra {
   pede?: string;
   ref?: string;
   origem?: 'hook' | 'relato';
+  /** a mestra abriu o pedido em nome de outra frente (relatar.mjs --para-frente X --origem mestra) */
+  via?: 'mestra';
+  /** o relato é de OUTRA frente que não a da sessão: o pedido aparece no cartão da frente dele (painel.mjs) */
+  deFora?: boolean;
 }
 
 export interface SessaoMestra {
@@ -55,6 +59,14 @@ export interface PedidoMestra {
   /** aberto = sem resposta; respondido = o Pedro respondeu há menos de 30 min; vencido = respondeu há mais de
       30 min e a sessão não fechou com --resolvido (volta a esperar o Pedro). */
   situacao?: 'aberto' | 'respondido' | 'vencido';
+  /** Cartão onde o pedido aparece: o de quem pediu, ou o da FRENTE do pedido quando veio pela mestra. */
+  bloco?: string;
+  /** Conta do cartão em que o pedido aparece (o "Abrir sessão" abre aquele). */
+  blocoConta?: string;
+  /** De onde veio o pedido (relatar.mjs --fonte): id de card, id de ata, whatsapp:<conversa> ou "sessão". */
+  fonte?: string;
+  /** A mestra abriu o pedido em nome desta frente: selo "pela mestra". */
+  pelaMestra?: boolean;
   /** A última resposta do Pedro pelo painel (scripts/mestra/respostas.mjs); some com o --resolvido da sessão. */
   resposta?: { texto: string; ts: string; entregue: boolean; entregueTs?: string };
 }

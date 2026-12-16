@@ -1602,3 +1602,16 @@ li.ai-alvo-ativo:hover, .ai-ativo.ai-alvo-ativo:hover { background: rgba(255,255
 .mv-feito-texto { margin: 0; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
 .mv-feito-hora { color: var(--faint); font-variant-numeric: tabular-nums; margin-right: 10px; }
 .mv-feito-meta { margin: 0; padding-left: 50px; }
+
+/* Frente fixa e origem do pedido (16/12/2026): selo "pela mestra" no bloco e "de onde veio" na gaveta.
+   Cores só do tema (--soft #A9B0C2 sobre os fundos escuros: ≥ 6,5:1). */
+.mv-selos { grid-column: 1; display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.mv-selo-mestra { color: var(--soft); }
+.mv-origem { margin: 0; display: grid; gap: 4px; font-size: 13px; line-height: 1.4; }
+.mv-origem > div { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.mv-origem dt { color: var(--faint); font-size: 12px; }
+.mv-origem dd { margin: 0; color: var(--soft); overflow-wrap: anywhere; }
+.mv-pela-mestra {
+  display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600;
+  color: var(--ink); background: var(--panel2); border: 1px solid var(--line); vertical-align: 1px;
+}

@@ -20,6 +20,7 @@ import {
 import {
   COLUNAS,
   COR_ESTADO,
+  blocoDoPedido,
   COR_RESPONDIDO,
   COR_VENCIDO,
   ROTULO_COLUNA,
@@ -52,6 +53,9 @@ import {
 // sessão fechar com --resolvido (aí entra no "feito hoje"); 30 min sem fechar, volta para Esperando você
 // em âmbar mais fraco ("sua resposta ainda não foi executada").
 // Regra de UI do Pedro: essencial à vista, o resto na gaveta; um sinal por informação; sem texto longo.
+// Cada pedido é da SUA frente (a frente da sessão vem do mapa e não muda): o bloco mostra só pedidos da frente dele.
+// Pedido que a mestra abre em nome de outra frente aparece no bloco DA FRENTE, com o selo "pela mestra"; a gaveta diz
+// a frente, a sessão que pediu e de onde veio.
 
 const ATUALIZA_MS = 15_000;
 
@@ -298,19 +302,28 @@ function Bloco({ b, coluna, cor, onAbrir }: { b: BlocoQuadro; coluna: Coluna; co
   const selo = coluna === 'esperando' ? (b.vencido ? 'nao-executada' : '') : coluna === 'andando' && b.respondidos.length ? 'fazendo' : '';
   return (
     <button
-      className={'mv-bloco' + (s.discreta ? ' discreta' : '') + (selo ? ' com-selo' : '')}
+      className={'mv-bloco' + (s.discreta ? ' discreta' : '') + (selo || b.pelaMestra > 0 ? ' com-selo' : '')}
       style={{ ['--mv-frente' as string]: cor }}
       onClick={onAbrir}
       data-testid="mv-bloco"
       data-selo={selo || undefined}
-      aria-label={`${s.nome}, ${s.frenteNome}${n ? `, ${n} ${n === 1 ? 'pedido' : 'pedidos'}` : ''}${selo ? ', ' + ROTULO_SELO[selo] : ''}`}
+      aria-label={`${s.nome}, ${s.frenteNome}${n ? `, ${n} ${n === 1 ? 'pedido' : 'pedidos'}` : ''}${selo ? ', ' + ROTULO_SELO[selo] : ''}${b.pelaMestra ? ', pela mestra' : ''}`}
       title={s.titulo || s.nome}
     >
       <span className="mv-bloco-frente">{rotuloCurto(s.frenteNome, 22)}</span>
       <span className="mv-bloco-nome">{s.nome}</span>
-      {selo && (
-        <span className={'mv-selo mv-selo-' + selo} data-testid="mv-selo">
-          {ROTULO_SELO[selo]}
+      {(selo || b.pelaMestra > 0) && (
+        <span className="mv-selos">
+          {selo && (
+            <span className={'mv-selo mv-selo-' + selo} data-testid="mv-selo">
+              {ROTULO_SELO[selo]}
+            </span>
+          )}
+          {b.pelaMestra > 0 && (
+            <span className="mv-selo mv-selo-mestra" data-testid="mv-pela-mestra">
+              {b.pelaMestra === n + b.respondidos.length ? 'pela mestra' : `${b.pelaMestra} pela mestra`}
+            </span>
+          )}
         </span>
       )}
       <span className="mv-bloco-estado">
@@ -605,8 +618,8 @@ function GavetaLateral({
     frenteNome = s?.frenteNome || '';
     titulo = s?.nome || 'Sessão';
     lista = s ? [s] : [];
-    pedidos = esperando.filter((p) => p.sessao === gaveta.id);
-    respondidos = respondidosTodos.filter((p) => p.sessao === gaveta.id);
+    pedidos = esperando.filter((p) => blocoDoPedido(p) === gaveta.id);
+    respondidos = respondidosTodos.filter((p) => blocoDoPedido(p) === gaveta.id);
   } else {
     const f = dados.frentes.find((x) => x.id === gaveta.id);
     frenteId = gaveta.id;
@@ -617,7 +630,7 @@ function GavetaLateral({
     respondidos = respondidosTodos.filter((p) => p.frente === gaveta.id);
   }
   const podeAbrir = frenteId !== 'sem-frente';
-  const comPedido = new Set([...pedidos, ...respondidos].map((p) => p.sessao));
+  const comPedido = new Set([...pedidos, ...respondidos].map((p) => blocoDoPedido(p)));
   const feitos = lista
     .flatMap((s) => s.feitoHoje.map((f) => ({ ...f, sessaoNome: s.nome })))
     .sort((a, b) => (Date.parse(b.ts) || 0) - (Date.parse(a.ts) || 0));
@@ -764,6 +777,27 @@ function Pedido({
       <p className="mv-pedido-texto" title={p.inteiro || undefined}>
         {p.texto}
       </p>
+      <dl className="mv-origem" data-testid="mv-origem">
+        <div>
+          <dt>Frente</dt>
+          <dd data-testid="mv-origem-frente">{p.frenteNome}</dd>
+        </div>
+        <div>
+          <dt>Pedido por</dt>
+          <dd data-testid="mv-origem-sessao">
+            {p.sessaoNome || 'sessão sem nome'}
+            {p.pelaMestra && (
+              <span className="mv-pela-mestra" data-testid="mv-origem-mestra">
+                pela mestra
+              </span>
+            )}
+          </dd>
+        </div>
+        <div>
+          <dt>De onde veio</dt>
+          <dd data-testid="mv-origem-fonte">{p.fonte || (p.origem === 'hook' || p.origem === 'viva' ? 'pedido de permissão do Claude Code' : 'não informada')}</dd>
+        </div>
+      </dl>
       {respondido ? (
         <div className="mv-resposta" data-testid="mv-resposta">
           <p className="mv-resposta-estado">{vencido ? ROTULO_SELO['nao-executada'] : ROTULO_SELO.fazendo}</p>
@@ -817,7 +851,7 @@ function Pedido({
       <div className="mv-pedido-acoes">
         <span className="fr-linha-meta">{fmtQuando(p.ts)}</span>
         {p.frente !== 'sem-frente' && (
-          <button className="ms-botao" disabled={ocupado} onClick={() => onAbrir(p.frente, p.frenteNome, p.sessao, p.conta)}>
+          <button className="ms-botao" disabled={ocupado} onClick={() => onAbrir(p.frente, p.frenteNome, blocoDoPedido(p), p.blocoConta || p.conta)}>
             Abrir sessão
           </button>
         )}

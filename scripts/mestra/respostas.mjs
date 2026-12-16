@@ -10,9 +10,12 @@
 //        fica rodando; uma linha por resposta nova (as pendentes de antes saem primeiro, salvo
 //        --so-novas), no formato
 //        RESPOSTA <pedido_id> <frente> <sessao> :: <pergunta curta> => <resposta>
+//        (pedido que a própria mestra abriu em nome da frente: `<sessao> [pela-mestra] ::`)
 //
 // Arquivo: ~/.sinapse/mestra/respostas.jsonl (SINAPSE_ESTADO), uma linha JSON por resposta:
-//   { ts, pedido_id, sessao, sessao_nome, conta, frente, pergunta, resposta, entregue, entregue_ts? }
+//   { ts, pedido_id, sessao, sessao_nome, conta, frente, pergunta, resposta, entregue, entregue_ts?, via?, destino?, fonte? }
+//   (`via: "mestra"`: a própria mestra abriu o pedido em nome da frente; `sessao` é a mestra e `destino` a sessão
+//   da frente em que o painel mostrou o pedido. Quem executa é a sessão dona da frente: a mestra entrega a ela.)
 import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { pastaEstado, truncar } from './nucleo.mjs';
@@ -63,6 +66,9 @@ export function montarResposta(pedido, resposta, { cartao = null, agora = new Da
     pergunta: pedido.inteiro || pedido.texto || '',
     resposta: limparResposta(resposta),
     entregue: false,
+    // pedido que a mestra abriu em nome de uma frente: `sessao` é a mestra (quem pediu), `destino` o cartão da frente
+    ...(pedido.pelaMestra ? { via: 'mestra', destino: pedido.bloco || '' } : {}),
+    ...(pedido.fonte ? { fonte: pedido.fonte } : {}),
   };
 }
 
@@ -101,7 +107,8 @@ export const pendentes = (lista) => lista.filter((r) => !r.entregue);
 
 /** RESPOSTA <pedido_id> <frente> <sessao> :: <pergunta curta> => <resposta> */
 export function linhaVigia(r) {
-  return `RESPOSTA ${r.pedido_id} ${r.frente || '-'} ${r.sessao || '-'} :: ${truncar(umaLinha(r.pergunta), PERGUNTA_CURTA)} => ${umaLinha(r.resposta)}`;
+  const pela = r.via === 'mestra' ? ' [pela-mestra]' : ''; // a mestra abriu o pedido: entrega à sessão dona da frente
+  return `RESPOSTA ${r.pedido_id} ${r.frente || '-'} ${r.sessao || '-'}${pela} :: ${truncar(umaLinha(r.pergunta), PERGUNTA_CURTA)} => ${umaLinha(r.resposta)}`;
 }
 
 /** Junta a última resposta de cada pedido aos pedidos abertos do painel (campo `resposta`). */

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { CartaoSessao, EventoMestra, PedidoMestra } from './mestra.ts';
 import {
-  COLUNAS, COR_ESTADO, COR_VENCIDO, PALETA_FRENTES, colunasDoQuadro, corDaFrente, frentesDoMapa, hashDaVista, layoutMapa, linhaDoDia, orbita, rotuloCurto, vistaDoHash,
+  COLUNAS, COR_ESTADO, blocoDoPedido, COR_VENCIDO, PALETA_FRENTES, colunasDoQuadro, corDaFrente, frentesDoMapa, hashDaVista, layoutMapa, linhaDoDia, orbita, rotuloCurto, vistaDoHash,
 } from './mestraVistas.ts';
 
 const H = (h: number, m = 0) => {
@@ -196,4 +196,43 @@ test('linha do dia: sem eventos hoje fica das 8h às 20h', () => {
   assert.equal(l.de, H(8));
   assert.equal(l.ate, H(20));
   assert.deepEqual(l.faixas[0].blocos, []);
+});
+
+test('frente fixa: pedido da mestra em nome de outra frente aparece no bloco da frente, com o selo, não no da mestra', () => {
+  // a mestra (sessão "mmmm", frente omega) abriu dois pedidos para a frente alfa, cujo bloco é "aaaa"
+  const pedMestra = (id: string, p: Partial<PedidoMestra> = {}) =>
+    P({ id, sessao: 'mmmm', sessaoNome: 'Mestra falsa', frente: 'alfa', frenteNome: 'Alfa', bloco: 'aaaa', pelaMestra: true, fonte: 'CARD-1', ...p });
+  const painel = {
+    esperando: [pedMestra('m1'), pedMestra('m2', { ts: iso(H(10)) }), P({ id: 'a1', sessao: 'aaaa', frente: 'alfa' })],
+    respondidos: [pedMestra('m3', { situacao: 'respondido', resposta: { texto: 'Sim', ts: iso(H(11)), entregue: false } })],
+    sessoes: [
+      C({ sessao: 'aaaa', frente: 'alfa', estado: 'esperando' }),
+      C({ sessao: 'mmmm', frente: 'omega', frenteNome: 'Omega', estado: 'trabalhando' }),
+    ],
+  };
+  assert.equal(blocoDoPedido(painel.esperando[0]), 'aaaa');
+  assert.equal(blocoDoPedido(P({ sessao: 'x' })), 'x', 'sem bloco, vale a sessão (dado de antes)');
+  const q = colunasDoQuadro(painel);
+  assert.deepEqual(q.esperando.map((b) => [b.sessao.sessao, b.pedidos.length, b.pelaMestra]), [['aaaa', 3, 3]]);
+  assert.deepEqual(q.andando.map((b) => [b.sessao.sessao, b.pedidos.length, b.pelaMestra]), [['mmmm', 0, 0]], 'a mestra segue andando, sem os pedidos da alfa');
+  assert.equal(q.esperando[0].respondidos.length, 1);
+  // o nó da frente conta os pedidos pela frente do PEDIDO; a omega fica sem pedido
+  const nos = frentesDoMapa([{ id: 'alfa', nome: 'Alfa' }, { id: 'omega', nome: 'Omega' }], painel);
+  assert.deepEqual(nos.map((n) => [n.id, n.estado, n.pedidos]), [['alfa', 'esperando', 3], ['omega', 'andando', 0]]);
+});
+
+test('linha do dia: relato de outra frente não conta para quem pediu; o pedido vira losango na faixa da frente', () => {
+  const agora = H(15);
+  const deFora = { ts: iso(H(11)), sessao: 'mmmm', tipo: 'espera-ok', origem: 'relato', estado: 'esperando', frente: 'alfa', deFora: true, precisa: [{ id: 'q', texto: 'ok?' }] } as any;
+  const ev: EventoMestra[] = [E({ sessao: 'mmmm', tipo: 'inicio', ts: iso(H(10)) }), deFora, E({ sessao: 'mmmm', tipo: 'parou', ts: iso(H(12)) })];
+  const l = linhaDoDia(
+    ev,
+    [C({ sessao: 'mmmm', frente: 'omega', estado: 'parada' }), C({ sessao: 'aaaa', frente: 'alfa', estado: 'esperando' })],
+    agora,
+    [P({ id: 'q', sessao: 'mmmm', bloco: 'aaaa', frente: 'alfa', pelaMestra: true, ts: iso(H(11)) })],
+  );
+  const [mestra, alfa] = l.faixas;
+  assert.deepEqual(mestra.esperas, [], 'a mestra não "passou a esperar você" por um pedido da alfa');
+  assert.deepEqual(mestra.blocos, [{ de: H(10), ate: H(12) }], 'o relato de fora não corta o bloco de trabalho dela');
+  assert.deepEqual(alfa.esperas, [H(11)]);
 });

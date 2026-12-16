@@ -2,8 +2,20 @@
 //
 //   node relatar.mjs --frente <id> [--estado trabalhando|parada|esperando] [--agora "<1 linha>"]
 //                    [--feito "<1 linha>"]... [--precisa "<pergunta sim/não ou OK pedido>"]...
+//                    [--fonte "<de onde veio o pedido>"]...
 //                    [--sessao <id>] [--nome "<nome da sessão>"] [--ref "card, arquivo ou commit"] [--sem-aviso]
+//   node relatar.mjs --para-frente <id> --origem mestra --fonte "<...>" --precisa "<...>"...   (só a mestra)
 //   node relatar.mjs --resolvido <id>[,<id>...]|tudo [--frente <id>] [--sessao <id>]
+//
+// FRENTE FIXA (16/12/2026): a frente de uma sessão é a que o MESTRA.md dá a ela (id em `sessoes` ou `dona`).
+// `--frente` diferente dela é RECUSADO ("este pedido é da frente X; peça à sessão dona da frente X"): quem
+// relata pela frente errada embaralha o painel. A única saída é a mestra abrir o pedido em nome da frente
+// dona: `--para-frente X --origem mestra --fonte "..."` (só `--precisa`; o pedido aparece no cartão da frente X
+// com o selo "pela mestra", não no da mestra). Sessão fora do mapa relata por qualquer `--frente`, como antes.
+//
+// `--fonte` = de onde veio o pedido: id de card (CARD-1), id de ata, `whatsapp:<conversa>` ou `sessão` (a
+// própria sessão). Uma para todos os `--precisa` ou uma por `--precisa`. Sem `--fonte` o relato sai com
+// aviso; com `--para-frente` é obrigatória. A gaveta do painel mostra em "de onde veio".
 //
 // Cada linha passa de 120 caracteres? Corta com "…" e guarda o texto inteiro à parte (o "Mais" do
 // painel mostra). `--feito` e `--precisa` podem repetir. Com `--precisa` e sem `--estado`, o estado
@@ -19,7 +31,7 @@
 // Formato antigo continua aceito: --tipo fez|fazendo|travou|espera-ok --texto "..." [--pede "..."].
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { lerMapa, contaDe, dadosDaConta, nomeNoRegistro, agentesVivos, gravarEvento, truncar, pastaEstado, TIPOS_RELATO } from './nucleo.mjs';
+import { lerMapa, contaDe, dadosDaConta, nomeNoRegistro, agentesVivos, gravarEvento, truncar, pastaEstado, frenteFixaDaSessao, TIPOS_RELATO } from './nucleo.mjs';
 import { linhaCurta, idPedido } from './painel.mjs';
 
 export const ESTADOS = ['trabalhando', 'parada', 'esperando'];
@@ -55,10 +67,58 @@ export function nomeVivo(sessao, { mapa, conta, agentes = agentesVivos } = {}) {
   }
 }
 
+const FONTE_AJUDA = '"<id do card | id da ata | whatsapp:<conversa> | sessão>"';
+const umTexto = (v) => (typeof v === 'string' && v !== 'true' ? v.trim() : '');
+
+/**
+ * Confere a frente do relato com a frente da sessão no mapa. Devolve a frente do evento e se é pedido da
+ * mestra em nome de outra frente (`--para-frente X --origem mestra`). Lança com a mensagem de recusa.
+ */
+export function frenteDoRelato(a, { mapa, sessao }) {
+  const fixa = frenteFixaDaSessao(sessao, mapa);
+  const paraFrente = umTexto(a['para-frente']);
+  const origem = umTexto(a.origem);
+  if (origem && origem !== 'mestra') throw new Error('--origem só aceita "mestra"');
+  const frenteDe = (id) => (mapa.frentes || []).find((x) => x.id === id);
+
+  if (!paraFrente) {
+    if (origem) throw new Error('--origem mestra só vale com --para-frente <frente>');
+    if (!a.frente || a.frente === 'true') throw new Error('falta --frente');
+    if (fixa && a.frente !== fixa) {
+      const dona = String(frenteDe(a.frente)?.dona || '').slice(0, 8);
+      throw new Error(
+        `este pedido é da frente "${a.frente}", mas esta sessão é da frente "${fixa}" (MESTRA.md). ` +
+          `Peça à sessão dona da frente ${a.frente}${dona ? ' (' + dona + ')' : ''} que o relate. ` +
+          `Se você é a mestra abrindo o pedido em nome dela: --para-frente ${a.frente} --origem mestra --fonte ${FONTE_AJUDA} --precisa "..."`,
+      );
+    }
+    return { frente: a.frente, via: '', fixa };
+  }
+
+  if (origem !== 'mestra') throw new Error('--para-frente exige --origem mestra (só a mestra abre pedido em nome de outra frente)');
+  if (!frenteDe(paraFrente)) throw new Error(`frente "${paraFrente}" não está no MESTRA.md`);
+  if (a.frente && a.frente !== 'true' && a.frente !== paraFrente) throw new Error('use só --para-frente <frente> (sem --frente) quando a mestra abre o pedido em nome de outra frente');
+  if (paraFrente === fixa) return { frente: paraFrente, via: '', fixa }; // é a frente da própria sessão: relato comum
+  for (const k of ['agora', 'feito', 'estado', 'tipo', 'texto', 'pede'])
+    if (a[k] !== undefined) throw new Error(`com --para-frente só vale --precisa (e --fonte, --ref): --${k} é da própria sessão, relate à parte, sem --para-frente`);
+  if (!lista(a.precisa).length) throw new Error('--para-frente é para abrir pedido: falta --precisa');
+  if (!lista(a.fonte).length) throw new Error(`--para-frente exige --fonte ${FONTE_AJUDA}`);
+  return { frente: paraFrente, via: 'mestra', fixa };
+}
+
+/** Uma `--fonte` para todos os pedidos, ou uma por pedido. */
+function fontesDosPedidos(a, n) {
+  const fontes = lista(a.fonte).map((x) => truncar(x, 120));
+  if (!fontes.length || !n) return { fontes: Array(n).fill(''), aviso: n ? `falta --fonte ${FONTE_AJUDA}: o painel mostra "de onde veio" o pedido` : '' };
+  if (fontes.length === 1) return { fontes: Array(n).fill(fontes[0]), aviso: '' };
+  if (fontes.length === n) return { fontes, aviso: '' };
+  throw new Error(`--fonte: use uma para todos os --precisa ou uma por --precisa (são ${n} pedidos e ${fontes.length} fontes)`);
+}
+
 export function montarRelato(a, { mapa, conta, agora = new Date(), env = process.env, nome = '' }) {
-  if (!a.frente) throw new Error('falta --frente');
-  const f = (mapa.frentes || []).find((x) => x.id === a.frente);
   const sessao = sessaoDoAmbiente(a, env);
+  const { frente, via } = frenteDoRelato(a, { mapa, sessao });
+  const f = (mapa.frentes || []).find((x) => x.id === frente);
   const titulo = truncar(String((typeof a.nome === 'string' && a.nome !== 'true' ? a.nome : '') || nome || '').trim(), 120);
   const base = {
     ts: agora.toISOString(),
@@ -67,18 +127,20 @@ export function montarRelato(a, { mapa, conta, agora = new Date(), env = process
     titulo,
     ...(titulo ? { sessaoNome: titulo } : {}),
     grupo: f?.grupo || '',
-    frente: a.frente,
+    frente,
+    ...(via ? { via } : {}),
   };
-  const aviso = f ? '' : `frente "${a.frente}" não está no MESTRA.md`;
+  const avisos = f ? [] : [`frente "${frente}" não está no MESTRA.md`];
 
   const novo = a.estado || a.agora || a.feito || a.precisa;
   if (!novo || a.tipo) {
     // formato antigo
     if (!TIPOS_RELATO.includes(a.tipo)) throw new Error('--tipo tem de ser ' + TIPOS_RELATO.join(' | ') + ' (ou use --agora/--feito/--precisa/--estado)');
     if (!a.texto) throw new Error('falta --texto');
+    const fonteAntiga = lista(a.fonte)[0] ? truncar(lista(a.fonte)[0], 120) : '';
     return {
-      ev: { ...base, tipo: a.tipo, texto: truncar(a.texto, 200), pede: a.pede ? truncar(a.pede, 200) : '', ref: a.ref || '', origem: 'relato' },
-      aviso,
+      ev: { ...base, tipo: a.tipo, texto: truncar(a.texto, 200), pede: a.pede ? truncar(a.pede, 200) : '', ref: a.ref || '', ...(fonteAntiga ? { fonte: fonteAntiga } : {}), origem: 'relato' },
+      aviso: avisos.join('; '),
     };
   }
 
@@ -87,9 +149,11 @@ export function montarRelato(a, { mapa, conta, agora = new Date(), env = process
   if (!ESTADOS.includes(estado)) throw new Error('--estado tem de ser ' + ESTADOS.join(' | '));
   const ag = typeof a.agora === 'string' && a.agora !== 'true' ? linhaCurta(a.agora) : { texto: '' };
   const feitos = lista(a.feito).map((t) => linhaCurta(t));
+  const { fontes, aviso: avisoFonte } = fontesDosPedidos(a, precisaTxt.length);
+  if (avisoFonte) avisos.push(avisoFonte);
   const precisa = precisaTxt.map((t, i) => {
     const c = linhaCurta(t);
-    return { id: idPedido(base.sessao, base.frente, base.ts, i, t), texto: c.texto, ...(c.inteiro ? { inteiro: c.inteiro } : {}) };
+    return { id: idPedido(base.sessao, base.frente, base.ts, i, t), texto: c.texto, ...(c.inteiro ? { inteiro: c.inteiro } : {}), ...(fontes[i] ? { fonte: fontes[i] } : {}) };
   });
   const ev = {
     ...base,
@@ -106,7 +170,7 @@ export function montarRelato(a, { mapa, conta, agora = new Date(), env = process
     ref: a.ref || '',
     origem: 'relato',
   };
-  return { ev, aviso };
+  return { ev, aviso: avisos.join('; ') };
 }
 
 /** Evento que fecha pedidos: ids (lista) ou "tudo" (da sessão, senão da frente). */
@@ -195,7 +259,11 @@ if (direto) {
       const { ev, aviso } = montarRelato(a, { mapa, conta, nome });
       gravarEvento(ev);
       if (aviso) console.error('aviso: ' + aviso);
-      if (ev.estado) {
+      if (ev.via === 'mestra') {
+        console.log(`pedido aberto pela mestra na frente [${ev.frente}] (aparece no cartão dela, com o selo "pela mestra")`);
+        for (const p of ev.precisa) console.log(`  precisa [${p.id}] ${p.texto}   (resolver: --resolvido ${p.id})`);
+        if (a['sem-aviso'] !== 'true') console.log('  ' + (await avisar(ev, mapa)));
+      } else if (ev.estado) {
         console.log(`relatado à mestra: [${ev.frente}] ${ev.estado}${ev.agora ? ' · ' + ev.agora : ''}${ev.feito.length ? ` · feito ${ev.feito.length}` : ''}`);
         for (const p of ev.precisa) console.log(`  precisa [${p.id}] ${p.texto}   (resolver: --resolvido ${p.id})`);
         if (ev.precisa.length && a['sem-aviso'] !== 'true') console.log('  ' + (await avisar(ev, mapa)));

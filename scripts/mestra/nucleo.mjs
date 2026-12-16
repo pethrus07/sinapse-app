@@ -59,15 +59,40 @@ export function lerMapa(vault = caminhoVault()) {
 
 const semAcento = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
+const idCurto = (s) => String(s || '').toLowerCase().slice(0, 8);
+
 /**
- * Frente de uma sessão. Ordem: id (8 primeiros caracteres) em `sessoes`; título começando por um
+ * Frente que o MAPA dá a uma sessão: o id (8 primeiros caracteres) está em `sessoes` ou é a `dona`.
+ * Sessão fora do mapa -> '' (só aí vale a frente do último relato). Vale para a vida toda da sessão:
+ * relato com outra `--frente` não a muda de frente.
+ */
+export function frenteFixaDaSessao(sessao, mapa) {
+  const curto = idCurto(sessao);
+  if (!curto) return '';
+  const f = (mapa?.frentes || []).find((x) => (x.sessoes || []).includes(curto) || idCurto(x.dona) === curto);
+  return f ? f.id : '';
+}
+
+/**
+ * O evento é um pedido de OUTRA frente que não a da sessão que relatou? Sessão no mapa: a `frente` do
+ * relato difere da frente dela. Sessão fora do mapa: só o que vem marcado `via: 'mestra'` (a mestra
+ * abrindo o pedido em nome da frente). Hook e evento sem `frente` nunca são.
+ */
+export function pedidoDeFora(ev, mapa) {
+  if (!ev || ev.origem !== 'relato' || !ev.frente) return false;
+  const fixa = frenteFixaDaSessao(ev.sessao, mapa);
+  return fixa ? ev.frente !== fixa : ev.via === 'mestra';
+}
+
+/**
+ * Frente de uma sessão. Ordem: id (8 primeiros caracteres) em `sessoes` ou `dona`; título começando por um
  * dos `titulos`; uma pasta do cwd igual a uma das `pastas`. Nada casou -> null.
  */
 export function frenteDe({ sessao, titulo, cwd }, mapa) {
   const frentes = mapa?.frentes || [];
-  const curto = String(sessao || '').toLowerCase().slice(0, 8);
+  const curto = idCurto(sessao);
   if (curto) {
-    const f = frentes.find((x) => x.sessoes.includes(curto));
+    const f = frentes.find((x) => x.sessoes.includes(curto) || idCurto(x.dona) === curto);
     if (f) return f;
   }
   const t = semAcento(titulo);
@@ -297,7 +322,8 @@ export function retrato(mapa, eventos, vivas = []) {
 
   for (const ev of eventos) {
     if (ev.tipo === 'resolvido') continue; // só o painel (painel.mjs) usa
-    const id = ev.frente || frenteDe({ sessao: ev.sessao, titulo: ev.titulo, cwd: ev.cwd }, mapa)?.id || 'sem-frente';
+    if (pedidoDeFora(ev, mapa)) continue; // o pedido é de outra frente: aparece lá (painel.mjs), não na da sessão que relatou
+    const id = frenteFixaDaSessao(ev.sessao, mapa) || ev.frente || frenteDe({ sessao: ev.sessao, titulo: ev.titulo, cwd: ev.cwd }, mapa)?.id || 'sem-frente';
     const s = sessaoDe(garantir(id), ev.sessao || 'relato-' + id);
     if (ev.titulo) s.titulo = ev.titulo;
     if (ev.conta) s.conta = ev.conta;
@@ -310,7 +336,10 @@ export function retrato(mapa, eventos, vivas = []) {
   for (const fr of porFrente.values()) for (const id of fr.sessoes.keys()) frenteDaSessao.set(id, fr.id);
   for (const v of vivas) {
     const id =
-      frenteDaSessao.get(v.sessionId) || frenteDe({ sessao: v.sessionId, titulo: v.name, cwd: v.cwd }, mapa)?.id || 'sem-frente';
+      frenteFixaDaSessao(v.sessionId, mapa) ||
+      frenteDaSessao.get(v.sessionId) ||
+      frenteDe({ sessao: v.sessionId, titulo: v.name, cwd: v.cwd }, mapa)?.id ||
+      'sem-frente';
     const s = sessaoDe(garantir(id), v.sessionId);
     s.viva = { status: v.status || '', esperando: v.waitingFor || '', nome: v.name || '', pid: v.pid };
     if (v.name && !s.titulo) s.titulo = v.name;
