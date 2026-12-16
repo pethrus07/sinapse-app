@@ -16,7 +16,10 @@ export const ICONE_DA_AREA: Record<string, IconeMenu> = {
   crescimento: 'crescimento', sistema: 'sistema', diario: 'diario', pessoal: 'pessoal', financas: 'metis',
 };
 /** Nome da área sem o emoji do areaLabel. */
-export const semEmoji = (t: string) => t.replace(/^[^\p{L}\p{N}]+/u, '').trim() || t;
+export const semEmoji = (t: string) => {
+  const s = t.replace(/^[^\p{L}\p{N}]+/u, '').trim() || t;
+  return s.charAt(0).toLocaleUpperCase('pt-BR') + s.slice(1);
+};
 
 const D: Record<IconeMenu, ReactNode> = {
   frentes: (
