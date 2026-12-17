@@ -21,6 +21,11 @@ function coletarErros(page: Page): string[] {
   return erros
 }
 
+/** L6: a lista mostra 15 linhas por vez; para achar uma linha no teste, abre tudo */
+async function verTudo(page: Page) {
+  for (let i = 0; i < 20 && (await page.locator('.ml-mais-linhas').count()); i++) await page.locator('.ml-mais-linhas').click()
+}
+
 test('Fila "a classificar": um toque na categoria, e "lembrar" grava a regra só no arquivo local', async ({ page }) => {
   const erros = coletarErros(page)
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -54,13 +59,17 @@ test('Saldo à mão (cripto) entra no patrimônio; marcar um gasto como pontual 
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/#/financeiro/lancamentos')
   const MARCA = 'Moeda e2e ' + Date.now().toString(36) // número longo seria barrado como documento
+  await page.locator('.ml-lancar').click()
   await page.locator('.fin-tbtn.saldo').click()
   await page.locator('.fin-campo', { hasText: 'O que é' }).locator('input').fill(MARCA)
   await page.locator('.fin-campo', { hasText: 'Saldo (R$)' }).locator('input').fill('250,00')
   await page.locator('.fin-campo', { hasText: 'Onde está' }).locator('input').fill('Carteira falsa')
   await expect(page.locator('.fin-campo', { hasText: 'Classe' }).locator('select')).toHaveValue('cripto')
   await page.locator('.fin-salvar').click()
+  await expect(page.locator('.ml-ok')).toContainText(MARCA)
+  await page.keyboard.press('Escape')
   await page.locator('.fin-listahead .proj-tab', { hasText: 'todos' }).click()
+  await verTudo(page)
   const linha = page.locator('.fin-tabela tr', { hasText: MARCA })
   await expect(linha.locator('.fin-tag.st-posicao')).toHaveText('saldo')
 
@@ -74,8 +83,10 @@ test('Saldo à mão (cripto) entra no patrimônio; marcar um gasto como pontual 
   const antes = await rec.innerText()
   await page.getByRole('tab', { name: 'Lançamentos' }).click()
   await page.locator('.fin-listahead .proj-tab', { hasText: 'todos' }).click()
+  await verTudo(page)
   const transp = page.locator('.fin-tabela tr', { hasText: 'Gasto falso · transporte' }).filter({ hasText: '210,00' })
-  await transp.locator('.fin-mini.pontual').click()
+  await transp.locator('.ml-linha-mais > summary').click()
+  await transp.locator('.ml-pontual').click()
   await expect(transp.locator('.fin-tag', { hasText: 'pontual' })).toBeVisible()
   await page.getByRole('tab', { name: 'Visão' }).click()
   await expect(rec).not.toHaveText(antes)
@@ -83,9 +94,12 @@ test('Saldo à mão (cripto) entra no patrimônio; marcar um gasto como pontual 
   // desfaz e limpa
   await page.getByRole('tab', { name: 'Lançamentos' }).click()
   await page.locator('.fin-listahead .proj-tab', { hasText: 'todos' }).click()
-  await transp.locator('.fin-mini.pontual').click()
+  await verTudo(page)
+  await transp.locator('.ml-linha-mais > summary').click()
+  await transp.locator('.ml-pontual').click()
   await expect(transp.locator('.fin-tag', { hasText: 'pontual' })).toHaveCount(0)
-  await page.locator('.fin-tabela tr', { hasText: MARCA }).locator('.fin-mini.del').click()
+  await page.locator('.fin-tabela tr', { hasText: MARCA }).locator('.ml-linha-mais > summary').click()
+  await page.locator('.fin-tabela tr', { hasText: MARCA }).locator('.ml-remover').click()
   await expect(page.locator('.fin-tabela tr', { hasText: MARCA })).toHaveCount(0)
   expect(erros, erros.join('\n')).toEqual([])
 })

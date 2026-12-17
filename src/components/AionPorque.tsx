@@ -29,7 +29,20 @@ export const usePorques = () => useContext(Ctx)!;
 const br = (d: string) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '');
 
 /** Um item do porquê: tipo, data, título, texto, quem disse, fonte e o bloco da trilha. */
-export function ItemPorque({ p, onEstudar, tituloBloco }: { p: Porque; onEstudar?: (n: number) => void; tituloBloco?: (n: number) => string }) {
+export function ItemPorque({ p, onEstudar, tituloBloco, compacto }: { p: Porque; onEstudar?: (n: number) => void; tituloBloco?: (n: number) => string; compacto?: boolean }) {
+  // compacto (lista dos Porquês, L10): selo + título + 1 linha; o texto inteiro, a fonte e o "Entender" no "Mais" do item
+  if (compacto) return (
+    <div className="ai-pq-item ai-pq-compacto" data-tipo-porque={p.tipo}>
+      <div className="ai-pq-meta"><span className={'ai-tag ' + p.tipo}>{ROTULO_PORQUE[p.tipo]}</span><span>{br(p.data)}</span></div>
+      <b className="ai-pq-tit">{p.titulo}</b>
+      <p className="ai-pq-txt">{p.texto}</p>
+      <details className="mais-opcoes ai-pq-mais">
+        <summary>Fonte{p.bloco && onEstudar ? ' e estudo' : ''}</summary>
+        <p className="ai-pq-fonte">{p.quem ? <>Quem diz: {p.quem}. </> : null}Fonte: <a href={p.fonte.url} target="_blank" rel="noreferrer noopener">{p.fonte.nome}</a></p>
+        {p.bloco && onEstudar && <BotaoBloco n={p.bloco} onEstudar={onEstudar} tituloBloco={tituloBloco} />}
+      </details>
+    </div>
+  );
   return (
     <div className="ai-pq-item" data-tipo-porque={p.tipo}>
       <div className="ai-pq-meta"><span className={'ai-tag ' + p.tipo}>{ROTULO_PORQUE[p.tipo]}</span><span>{br(p.data)}</span></div>
