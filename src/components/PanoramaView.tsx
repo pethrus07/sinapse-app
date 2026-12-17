@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { Note } from '../types';
 import { CabecalhoPagina } from './CabecalhoPagina';
 import { QuadroTarefas } from './QuadroTarefas';
+import { RolaX } from './RolaX';
 
 interface Props {
   notes: Note[];
@@ -102,7 +103,7 @@ function Quadro({ projetos, onOpen }: { projetos: Note[]; onOpen: (id: string) =
   const colunas = COLUNAS.filter(([s]) => verEncerrados || (s !== 'concluido' && s !== 'arquivado'));
   return (
     <>
-      <div className="pano-quadro">
+      <RolaX className="pano-quadro" setas="colunas" deps={[colunas.length]}>
         {colunas.map(([status, rotulo, cls]) => {
           const lista = projetos
             .filter((n) => (n.status || '') === status)
@@ -130,7 +131,7 @@ function Quadro({ projetos, onOpen }: { projetos: Note[]; onOpen: (id: string) =
             </div>
           );
         })}
-      </div>
+      </RolaX>
       <button className="linkbtn small" onClick={() => setVerEncerrados(!verEncerrados)}>
         {verEncerrados ? 'Esconder concluídos e arquivados' : 'Mostrar concluídos e arquivados'}
       </button>

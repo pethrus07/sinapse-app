@@ -10,6 +10,7 @@ import {
   AionAtivo, AionCarteira, AionEconomia, AionEstudo, AionMetas, AionObservacao, AionPorques, AionRegra, AionSimular, SemMercado, TELAS_AION, type TelaAion,
 } from './AionPaginas';
 import { CabecalhoPagina } from './CabecalhoPagina';
+import { RolaX } from './RolaX';
 
 interface Props {
   aion: Aion;
@@ -69,11 +70,11 @@ export function AionView({ aion, financeiro, onSalvar, onOpen }: Props) {
       <div className="pad-scroll pagina-painel metis aion">
         <div className="mt-topo">
           <CabecalhoPagina eyebrow={`Aion${tela !== 'carteira' ? ` › ${info.rotulo}` : ''}`} titulo={info.titulo} />
-          <nav className="mt-abas" role="tablist" aria-label="Telas do Aion">
+          <RolaX className="mt-abas" role="tablist" rotulo="Telas do Aion">
             {TELAS_AION.map((t) => (
               <button key={t.tela} role="tab" aria-selected={tela === t.tela} className={'proj-tab' + (tela === t.tela ? ' active' : '')} onClick={() => irPara(t.tela)}>{t.rotulo}</button>
             ))}
-          </nav>
+          </RolaX>
           <p className="ai-topo-nota">
             {m ? <>Dado de mercado de {br(m.geradoEm)} {m.geradoEm.slice(11, 16)}{velho ? <> <span aria-hidden>⚠ </span>(mais de 3 dias: rode a coleta)</> : ''}. </> : 'Sem dado de mercado. '}
             O Aion mostra dado, fonte e data; quem decide é você.

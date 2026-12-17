@@ -1945,3 +1945,35 @@ button.nav-item { border: none; background: transparent; font: inherit; text-ali
 @media (max-width: 720px) {
   .cab-pagina { margin-bottom: var(--e-5); }
 }
+
+/* L4 (UI/UX 16/12/2026): rolagem sem barra. useRolagem (IntersectionObserver nos filhos; tabela larga: posição medida no
+   máximo 1× por quadro) põe data-antes / data-depois no contêiner; o esmaecido aparece só no lado que tem mais. Setas ‹ ›
+   e "mais N" (RolaX setas="…") onde a rolagem esconde colunas inteiras (Panorama, kanban da mestra). */
+.rola-x { --rola-fade: 36px; }
+.rola-x[data-depois] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--rola-fade)), transparent); mask-image: linear-gradient(to right, #000 calc(100% - var(--rola-fade)), transparent); }
+.rola-x[data-antes] { -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--rola-fade)); mask-image: linear-gradient(to right, transparent, #000 var(--rola-fade)); }
+.rola-x[data-antes][data-depois] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--rola-fade), #000 calc(100% - var(--rola-fade)), transparent);
+          mask-image: linear-gradient(to right, transparent, #000 var(--rola-fade), #000 calc(100% - var(--rola-fade)), transparent);
+}
+.rola-setas { display: flex; align-items: center; justify-content: flex-end; gap: var(--e-2); margin: 0 0 var(--e-2); }
+.rola-mais { font-size: var(--t-meta); color: var(--faint); margin-right: var(--e-1); }
+.rola-seta {
+  width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--r-2); cursor: pointer;
+  background: var(--panel2); border: 1px solid var(--line); color: var(--ink); font-size: var(--t-titulo); line-height: 1;
+}
+.rola-seta:hover:not(:disabled) { border-color: var(--accent-dim); }
+.rola-seta:disabled { opacity: 0.35; cursor: default; }
+/* tabela que rola de lado: a primeira coluna fica parada */
+.mt-rolagem.rola-x th:first-child, .mt-rolagem.rola-x td:first-child { position: sticky; left: 0; z-index: 1; background: var(--panel); }
+/* menu lateral: esmaecido só no lado (em cima/embaixo) que tem mais */
+.sidebar .nav { -webkit-mask-image: none; mask-image: none; }
+.sidebar .nav[data-depois] { -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 28px), transparent); }
+.sidebar .nav[data-antes] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 18px); mask-image: linear-gradient(to bottom, transparent, #000 18px); }
+.sidebar .nav[data-antes][data-depois] { -webkit-mask-image: linear-gradient(to bottom, transparent, #000 18px, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to bottom, transparent, #000 18px, #000 calc(100% - 28px), transparent); }
+@media (max-width: 720px) {
+  /* celular: a faixa do menu rola de lado; esmaece à direita/esquerda */
+  .sidebar .nav[data-depois] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent); }
+  .sidebar .nav[data-antes] { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px); mask-image: linear-gradient(to right, transparent, #000 36px); }
+  .sidebar .nav[data-antes][data-depois] { -webkit-mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+}

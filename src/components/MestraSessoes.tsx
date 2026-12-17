@@ -51,6 +51,7 @@ import {
 import { EVENTO_ABRIR_PEDIDOS, ROTULO_PEDIDO, horaDoPedido, mensagemEditada, pedidosDoQuadro, textoCurto } from '../lib/mestraPedidos';
 import type { PedidoPedro } from '../lib/mestra';
 import { CaixaPedidos, MensagemDoPedido } from './MestraPedidos';
+import { RolaX } from './RolaX';
 
 // Aba "Sessões" de #/frentes: todas as sessões do Claude de uma olhada, em três vistas no mesmo lugar
 // (pedido do Pedro em 16/12/2026: "uma forma visual mesmo", Kanban e Mapa primeiro):
@@ -367,7 +368,7 @@ function Quadro({
     }
   };
   return (
-    <div className={'mv-quadro' + (aberto ? ' concluido-aberto' : '')} data-testid="mv-quadro">
+    <RolaX className={'mv-quadro' + (aberto ? ' concluido-aberto' : '')} testid="mv-quadro" setas="colunas" deps={[aberto]}>
       {COLUNAS.map((c) => {
         if (c === 'concluido')
           return <ColunaConcluido key={c} itens={concluidos} aberto={aberto} onAlternar={alternar} cor={cor} nomeDaFrente={nomeDaFrente} onAbrir={onAbrir} />;
@@ -400,7 +401,7 @@ function Quadro({
           </section>
         );
       })}
-    </div>
+    </RolaX>
   );
 }
 

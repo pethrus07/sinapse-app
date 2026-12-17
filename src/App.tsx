@@ -30,6 +30,7 @@ import { corpoDaDaily, normalizar } from './lib/agenda';
 import { normalizarFin } from './lib/financeiro';
 import { areaLabel, colorForArea } from './lib/colors';
 import { ICONE_DA_AREA, Icone, semEmoji, type IconeMenu } from './components/IconesMenu';
+import { useRolagem } from './lib/useRolagem';
 
 const AION_VAZIO: Aion = { mercado: null, observacao: null, regra: null, metas: null, estudo: null, trilha: { nota: '', rel: '', blocos: [] }, chaves: { brapi: false, coingecko: false }, erros: [] };
 function normalizarAion(a?: Partial<Aion> | null): Aion {
@@ -174,6 +175,8 @@ export default function App() {
 
   const byId = useMemo(() => new Map(notes.map((n) => [n.id, n])), [notes]);
   const areas = useMemo(() => Object.entries(stats.byArea).sort((a, b) => b[1] - a[1]), [stats]);
+  // esmaecido do menu só no lado que tem mais (L4)
+  const rolagemMenu = useRolagem<HTMLElement>([areas.length, recolhida]);
 
   function applyIndex(idx: any) {
     if (idx?.notes) setNotes(idx.notes as Note[]);
@@ -429,7 +432,7 @@ export default function App() {
             <span className="nav-ico"><Icone nome="nova" /></span>
           </button>
         </div>
-        <nav className="nav" aria-label="Menu">
+        <nav className="nav" aria-label="Menu" ref={rolagemMenu.ref}>
           {GRUPOS_MENU.map((g) => (
             <div className="nav-grupo" key={g.rotulo} role="group" aria-label={g.rotulo}>
               <div className="nav-label">{g.rotulo}</div>

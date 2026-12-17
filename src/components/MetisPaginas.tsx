@@ -22,6 +22,7 @@ import {
 } from '../lib/financeiroModelo';
 import { Cartao5, Cartao, curto, Legenda, longo, num, Receita, Reserva } from './FinanceiroGraficos';
 import { BarrasH, COR_NAT, Diferencas, EditorTetos, LinhaDoTempo, ListaAgrupada, Medidor, NaturezaComparada, NaturezaNoTempo, Numero, SobraNoTempo, type LinhaBarra } from './MetisGraficos';
+import { RolaX } from './RolaX';
 
 const br = (d: string) => d.slice(0, 10).split('-').reverse().join('/');
 const MAX_LINHAS = 8;
@@ -387,7 +388,7 @@ export function MetisPronoia({ financeiro, hoje }: PaginaProps) {
         leitura={ultimoProj ? <>Do que está lançado e aberto até {curto(ultimoProj.mes)}: a reserva programada chega a <b>{brl(ultimoProj.reservaAcum)}</b>.{contagem.saidas <= 1 ? ' Quase nenhuma saída lançada: o acumulado é teto, não previsão.' : ''}</> : 'Nada aberto com data à frente.'}
         mais={<>
           <p className="fg-explica">Só o que está aberto: o que já foi pago ou recebido saiu do futuro. Item sem dia conta no mês do arquivo. Guarda não é gasto: vira reserva.{fora.itens > 0 ? ` Fora da projeção: ${fora.itens} item(ns) sem cronograma (${brl(fora.receber)} a receber, ${brl(fora.pagar)} a pagar).` : ''}</p>
-          <div className="mt-rolagem">
+          <RolaX className="mt-rolagem">
             <table className="fin-tabela fin-proj">
               <thead><tr><th>mês</th><th className="num">entra</th><th className="num">sai</th><th className="num">guarda</th><th className="num">sobra</th><th className="num">reserva acum.</th></tr></thead>
               <tbody>
@@ -403,7 +404,7 @@ export function MetisPronoia({ financeiro, hoje }: PaginaProps) {
                 ))}
               </tbody>
             </table>
-          </div>
+          </RolaX>
         </>}>
         <span />
       </Cartao>

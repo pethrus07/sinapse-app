@@ -22,6 +22,7 @@ import { ComAtivo, ComPorque, ItemPorque, Termo, usePorques, type FonteNumero } 
 import { BarrasTipo, Faixa52, FaixaCenarios, GraficoColunas, GraficoLinhas, LegendaFormas, Sparkline, type Forma, type MarcaEvento } from './AionGraficos';
 import { Cartao, curto, Legenda, longo, num } from './FinanceiroGraficos';
 import { Medidor } from './MetisGraficos';
+import { RolaX } from './RolaX';
 
 const br = (d: string) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '');
 const pct = (v: number | null | undefined, casas = 2) => (v == null ? '—' : `${v.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas })}%`);
@@ -191,12 +192,12 @@ export function AionCarteira({ aion, financeiro, hoje, onTela, onAtivo }: Pagina
             : foraDaFaixa.length ? <><span aria-hidden>⚠ </span>{foraDaFaixa.length} de {fora.length} {fora.length === 1 ? 'tipo' : 'tipos'} fora da faixa da sua regra: {foraDaFaixa.map((l) => ROTULO_TIPO[l.tipo].toLowerCase()).join(', ')}. Quem decide se mexe é você.</> : <>Tudo dentro da faixa da sua regra.</>}
           mais={<>
             <p className="fg-explica">% da carteira fora da reserva ({brl(cart.fora)}). {cart.temRegra ? 'O trilho claro é a faixa da regra (alvo ± tolerância) e o traço é o alvo.' : ''} Reserva = posição de liquidez diária ou marcada como reserva ({res ? brl(res.valor) : 'R$ 0'}).</p>
-            <div className="mt-rolagem">
+            <RolaX className="mt-rolagem">
               <table className="fg-tabela">
                 <thead><tr><th>tipo</th><th>o quê</th><th>onde</th><th className="num">valor</th><th className="num">aplicado</th><th>indexador</th><th>data</th></tr></thead>
                 <tbody>{pos.map((p) => <tr key={p.chave}><td>{ROTULO_TIPO[p.tipo]}</td><td className="mt-quebra">{p.descricao}{p.manual ? ' · à mão' : ''}</td><td>{p.instituicao}</td><td className="num">{num(p.valor)}</td><td className="num">{p.aportado ? num(p.aportado) : '—'}</td><td>{p.indexador || '—'}</td><td>{br(p.data)}</td></tr>)}</tbody>
               </table>
-            </div>
+            </RolaX>
           </>}>
           {cart.temRegra && <Legenda itens={[{ cor: 'var(--s1)', rotulo: 'hoje' }, { cor: 'var(--ai-faixa)', rotulo: 'faixa da regra' }, { cor: 'var(--ink)', rotulo: 'alvo', linha: true }]} />}
           <BarrasTipo linhas={fora} fonte={fr} />
@@ -679,8 +680,8 @@ export function AionEconomia({ aion, hoje }: PaginaAion) {
           leitura={eco.length ? <>Desde {mesAno(desdeEco)}, em % ao ano. Hoje: {eco.map((s, i) => <span key={s.id}>{i ? ', ' : ''}<Termo id={s.id}>{s.rotulo}</Termo> {pct(s.pontos[s.pontos.length - 1].valor)}</span>)}. A distância entre a Selic e o IPCA é o <Termo id="juro-real">juro real</Termo>.</> : 'Sem série histórica no cache: rode a coleta.'}
           mais={<>
             <p className="fg-explica">Um gráfico por indicador, os três na mesma escala (nunca dois eixos num gráfico só). Selic meta: o valor no fim de cada mês (SGS 432). CDI e IPCA: acumulados em 12 meses, mês a mês, a partir das séries mensais do BC (4391 e 433); por isso começam um ano depois do primeiro dado.</p>
-            <div className="mt-rolagem"><table className="fg-tabela"><thead><tr><th>mês</th>{eco.map((s) => <th key={s.id} className="num">{s.rotulo}</th>)}</tr></thead>
-              <tbody>{[...new Set(eco.flatMap((s) => s.pontos.map((x) => x.data.slice(0, 7))))].sort().reverse().map((mes) => <tr key={mes}><td>{curto(mes)}</td>{eco.map((s) => { const x = s.pontos.find((q) => q.data.startsWith(mes)); return <td key={s.id} className="num">{x ? pct(x.valor) : '·'}</td>; })}</tr>)}</tbody></table></div>
+            <RolaX className="mt-rolagem"><table className="fg-tabela"><thead><tr><th>mês</th>{eco.map((s) => <th key={s.id} className="num">{s.rotulo}</th>)}</tr></thead>
+              <tbody>{[...new Set(eco.flatMap((s) => s.pontos.map((x) => x.data.slice(0, 7))))].sort().reverse().map((mes) => <tr key={mes}><td>{curto(mes)}</td>{eco.map((s) => { const x = s.pontos.find((q) => q.data.startsWith(mes)); return <td key={s.id} className="num">{x ? pct(x.valor) : '·'}</td>; })}</tr>)}</tbody></table></RolaX>
           </>}>
           <div className="ai-multiplos">
             {eco.map((s) => (
@@ -718,8 +719,8 @@ export function AionEconomia({ aion, hoje }: PaginaAion) {
           leitura={hist && Object.keys(hist.porIndicador).length ? <>Como a <Termo id="mediana">mediana</Termo> do mercado mudou desde {br(hist.desde)}: {(['IPCA', 'Selic'] as const).filter((k) => hist.porIndicador[k]?.[ano]?.length).map((k, i) => { const s = hist.porIndicador[k][ano]; return <span key={k}>{i ? '; ' : ''}{k} de {ano} foi de {pct(s[0].mediana)} para <b>{pct(s[s.length - 1].mediana)}</b></span>; })}.</> : 'Sem o histórico do Focus no cache: rode a coleta (o coletor busca as medianas semana a semana).'}
           mais={hist ? <>
             <p className="fg-explica">Um ponto por semana: o último valor publicado na semana (o Focus sai às segundas com o dado da sexta). Base: todos os respondentes. Fonte: {f?.fonte}.</p>
-            <div className="mt-rolagem"><table className="fg-tabela"><thead><tr><th>semana</th>{(['IPCA', 'Selic'] as const).flatMap((k) => hist.anos.map((a) => <th key={k + a} className="num">{k} {a}</th>))}</tr></thead>
-              <tbody>{[...new Set(Object.values(hist.porIndicador).flatMap((x) => Object.values(x).flatMap((s) => s.map((q) => q.data))))].sort().reverse().map((d) => <tr key={d}><td>{br(d)}</td>{(['IPCA', 'Selic'] as const).flatMap((k) => hist.anos.map((a) => { const q = hist.porIndicador[k]?.[a]?.find((z) => z.data === d); return <td key={k + a} className="num">{q ? pct(q.mediana) : '·'}</td>; }))}</tr>)}</tbody></table></div>
+            <RolaX className="mt-rolagem"><table className="fg-tabela"><thead><tr><th>semana</th>{(['IPCA', 'Selic'] as const).flatMap((k) => hist.anos.map((a) => <th key={k + a} className="num">{k} {a}</th>))}</tr></thead>
+              <tbody>{[...new Set(Object.values(hist.porIndicador).flatMap((x) => Object.values(x).flatMap((s) => s.map((q) => q.data))))].sort().reverse().map((d) => <tr key={d}><td>{br(d)}</td>{(['IPCA', 'Selic'] as const).flatMap((k) => hist.anos.map((a) => { const q = hist.porIndicador[k]?.[a]?.find((z) => z.data === d); return <td key={k + a} className="num">{q ? pct(q.mediana) : '·'}</td>; }))}</tr>)}</tbody></table></RolaX>
           </> : undefined}>
           {hist && (
             <div className="ai-multiplos dois">
