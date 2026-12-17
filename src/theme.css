@@ -1991,7 +1991,7 @@ button.nav-item { border: none; background: transparent; font: inherit; text-ali
 .abas-mais > summary::-webkit-details-marker { display: none; }
 .abas-mais[open] > summary { background: var(--panel2); color: var(--ink); }
 .abas-mais-lista {
-  position: absolute; left: 0; top: calc(100% + 4px); z-index: 20; min-width: 180px; display: flex; flex-direction: column;
+  position: absolute; left: 0; top: calc(100% + 4px); z-index: 30; min-width: 180px; display: flex; flex-direction: column;
   background: var(--panel2); border: 1px solid var(--line); border-radius: var(--r-3); padding: var(--e-1); box-shadow: 0 12px 32px rgba(0,0,0,0.45);
 }
 .abas-mais-lista button {
