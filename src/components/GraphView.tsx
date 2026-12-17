@@ -8,6 +8,8 @@ interface Props {
   onSelect: (id: string) => void;
 }
 
+const CHAVE_LEGENDA = 'sinapse.grafo.legenda';
+
 // Grafo do vault. Cada área tem a sua região (força fraca puxando para um ponto no círculo), então a
 // cor da legenda vira um lugar no mapa. Nome só aparece se couber: primeiro os mais conectados, e
 // quem encosta num nome já escrito fica sem (mais nomes aparecem com o zoom).
@@ -20,8 +22,21 @@ export function GraphView({ data, onSelect }: Props) {
   const [foco, setFoco] = useState<string | null>(null);
   const focoRef = useRef<string | null>(null);
   const redesenhar = useRef<() => void>(() => {});
-  // no celular a legenda aberta cobria 2/3 da tela: começa recolhida
-  const [legendaAberta, setLegendaAberta] = useState(() => typeof window === 'undefined' || window.innerWidth > 720);
+  // L11: a legenda abre recolhida em toda tela (no celular aberta cobria 2/3); a escolha fica guardada
+  const [legendaAberta, setLegendaAberta] = useState(() => {
+    try {
+      return localStorage.getItem(CHAVE_LEGENDA) === '1';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(CHAVE_LEGENDA, legendaAberta ? '1' : '0');
+    } catch {
+      /* sem localStorage */
+    }
+  }, [legendaAberta]);
 
   const areas = useMemo(() => {
     const m = new Map<string, number>();
@@ -66,7 +81,13 @@ export function GraphView({ data, onSelect }: Props) {
         return dias[prox];
       });
     }, Math.max(25, 12000 / (dias.length / passo)));
-    return () => clearInterval(t);
+    // aba escondida: a animação do crescimento para (nada roda em segundo plano)
+    const esconder = () => document.hidden && setTocando(false);
+    document.addEventListener('visibilitychange', esconder);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', esconder);
+    };
   }, [tocando, dias]);
   const notasAte = useMemo(() => (ate ? data.nodes.filter((n) => !n.ghost && (n.nasceu || '') <= ate).length : data.nodes.filter((n) => !n.ghost).length), [data, ate]);
   const dataBr = (d: string) => d.split('-').reverse().join('/');
@@ -114,22 +135,26 @@ export function GraphView({ data, onSelect }: Props) {
       .force('collide', d3.forceCollide().radius((d: any) => radius(d) + 3))
       .stop();
     // assenta antes de mostrar: animado, cada passo redesenha as 2 mil linhas e o grafo levava
-    // segundos "explodindo" na tela; depois só um resto de movimento, já enquadrado
+    // segundos "explodindo" na tela. L11 (16/12/2026): o "resto de movimento" que vinha depois
+    // (alpha 0,03 até parar) também é calculado aqui, sem desenhar: medido, eram ~10 s a 7 quadros
+    // por segundo e ~21% de CPU logo ao abrir. Agora a simulação termina parada (alpha < alphaMin),
+    // o timer do d3 nunca liga e só evento (zoom, mouse, legenda, barra do tempo, tamanho) redesenha.
     sim.tick(160);
+    sim.alpha(0.03);
+    for (let i = 0; i < 400 && sim.alpha() >= sim.alphaMin(); i++) sim.tick();
     {
       // enquadra pela massa, não pela caixa: as poucas notas soltas lá longe deslocavam o centro
       const xs = nodes.map((n) => n.x).sort((a, b) => a - b), ys = nodes.map((n) => n.y).sort((a, b) => a - b);
       const q = (l: number[], f: number) => l[Math.floor((l.length - 1) * f)];
       const x0 = q(xs, 0.05), x1 = q(xs, 0.95), y0 = q(ys, 0.05), y1 = q(ys, 0.95);
       const cx = xs.reduce((a, b) => a + b, 0) / xs.length, cy = ys.reduce((a, b) => a + b, 0) / ys.length;
-      // à direita da legenda; no celular a legenda fica em cima, recolhida: o grafo usa a largura toda
-      const estreito = width <= 720;
-      const esq = estreito ? 0 : 280;
-      const livreW = width - (estreito ? 0 : 290), livreH = height - (estreito ? 150 : 70);
+      // L11: a legenda abre recolhida (só o botão, no canto de cima): o grafo usa a largura toda,
+      // entre o botão da legenda em cima e a barra do tempo embaixo
+      const topo = 60, pe = 76;
+      const livreW = width, livreH = Math.max(120, height - topo - pe);
       const k = 0.88 * Math.min(1.3, livreW / (x1 - x0 + 220), livreH / (y1 - y0 + 120));
-      transform = d3.zoomIdentity.translate(esq + livreW / 2 - cx * k, (estreito ? 70 : 20) + livreH / 2 - cy * k).scale(k);
+      transform = d3.zoomIdentity.translate(livreW / 2 - cx * k, topo + livreH / 2 - cy * k).scale(k);
     }
-    sim.alpha(0.03).on('tick', draw).restart();
 
     const zoomB = d3
       .zoom<HTMLCanvasElement, unknown>()
@@ -315,10 +340,10 @@ export function GraphView({ data, onSelect }: Props) {
   return (
     <div className="graph-wrap" ref={wrapRef}>
       <canvas ref={canvasRef} />
-      <div className="graph-legenda">
-        <button className="gl-topo" onClick={() => setLegendaAberta((v) => !v)}>
+      <div className={'graph-legenda' + (legendaAberta ? '' : ' fechada')}>
+        <button className="gl-topo" aria-expanded={legendaAberta} onClick={() => setLegendaAberta((v) => !v)}>
           <span className="eyebrow-mono">Legenda</span>
-          <span className="gl-seta">{legendaAberta ? '−' : '+'}</span>
+          <span className="gl-seta">{legendaAberta ? '−' : '▸'}</span>
         </button>
         {legendaAberta && (
           <>

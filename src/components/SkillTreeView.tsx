@@ -3,6 +3,7 @@ import * as d3 from 'd3';
 import type { Note } from '../types';
 import { colorForArea } from '../lib/colors';
 import { classify } from '../lib/skills';
+import { CabecalhoPagina } from './CabecalhoPagina';
 
 interface Props {
   notes: Note[];
@@ -181,20 +182,81 @@ export function SkillTreeView({ notes, onOpen }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [foco, radius]);
 
+  // L11 (K2): insígnia e nome do domínio sem colisão. A insígnia guarda tamanho de tela legível
+  // (0,8) mas encolhe até caber no arco entre vizinhas (no celular e no 1366 elas se cobriam); o
+  // nome sai PARA FORA do anel, do lado do ângulo (direita = começa ali, esquerda = termina ali, em
+  // cima/embaixo = centrado), e se ainda encostar num nome ou insígnia já posta, anda mais para fora.
+  const rotulosDom = useMemo(() => {
+    const doms = nodes.filter((n: any) => n.data.isDom);
+    const corda = (2 * Math.PI * radius * 0.55 * t.k) / Math.max(1, doms.length);
+    const f = Math.max(t.k, Math.min(0.8, (0.92 * corda) / 80));
+    const esc = f / t.k;
+    const centros = doms.map((n: any) => pos(n).map((v) => v * t.k));
+    const postos: [number, number, number, number][] = [];
+    const bate = (b: [number, number, number, number], eu: number) =>
+      postos.some((o) => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]) ||
+      centros.some(([cx, cy], i) => {
+        if (i === eu) return false;
+        const r = 40 * f, px = Math.max(b[0], Math.min(cx, b[2])), py = Math.max(b[1], Math.min(cy, b[3]));
+        return (px - cx) ** 2 + (py - cy) ** 2 < r * r;
+      });
+    const out = new Map<string, { esc: number; x: number; y: number; anchor: 'start' | 'end' | 'middle'; linhas: string[] }>();
+    doms.forEach((n: any, i: number) => {
+      const linhas = duasLinhas(n.data.name);
+      const a = n.x - Math.PI / 2, ux = Math.cos(a), uy = Math.sin(a);
+      const lado = Math.abs(ux) > 0.38;
+      const anchor: 'start' | 'end' | 'middle' = lado ? (ux > 0 ? 'start' : 'end') : 'middle';
+      const alt = linhas.length * 17 + 16; // linhas do nome + a linha ★ ▶
+      const larg = Math.max(...linhas.map((l) => l.length)) * 8.8 + 8;
+      const [cx, cy] = centros[i];
+      let d = 48, x = 0, topo = 0;
+      for (let tentativa = 0; tentativa < 5; tentativa++, d += 14) {
+        x = lado ? ux * d : ux * 20;
+        topo = lado ? uy * d - alt / 2 : uy < 0 ? -d - alt : d;
+        const x0 = anchor === 'start' ? x : anchor === 'end' ? x - larg : x - larg / 2;
+        const caixa: [number, number, number, number] = [cx + x0 * f, cy + topo * f, cx + (x0 + larg) * f, cy + (topo + alt) * f];
+        if (!bate(caixa, i) || tentativa === 4) {
+          postos.push(caixa);
+          break;
+        }
+      }
+      out.set(n.data.dom, { esc, x, y: topo + 13, anchor, linhas });
+    });
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nodes, radius, t.k]);
+
   const linkGen = d3.linkRadial<any, any>().angle((d: any) => d.x).radius((d: any) => d.y);
   const dominioFoco = domains.find((d) => d.dominio === foco);
 
   return (
     <div className="skill-wrap" ref={wrapRef}>
+      {/* L11: cabeçalho padrão; legenda e a frase de uso vão para "Mais opções" (a legenda fixa embaixo
+          saía pela esquerda no celular) */}
       <div className="skill-head">
-        <div className="eyebrow-mono">Árvore de habilidades</div>
-        <h1 className="rm-title" style={{ margin: '4px 0 2px' }}>Skill Tree</h1>
-        <p className="muted small">
-          {notes.length} habilidades em {domains.length} domínios ·{' '}
-          <b style={{ color: EST_COR.mastered }}>{dominadas} dominadas</b> ·{' '}
-          <b style={{ color: EST_COR.active }}>{treinando} treinando</b>.{' '}
-          {foco ? 'Clique fora ou no X para voltar à árvore inteira.' : 'Clique num domínio para ver as habilidades.'}
-        </p>
+        <CabecalhoPagina
+          eyebrow="Skill Tree"
+          titulo="O que você já domina"
+          resumo={
+            <>
+              {notes.length} habilidades em {domains.length} domínios ·{' '}
+              <b style={{ color: EST_COR.mastered }}>{dominadas} dominadas</b> ·{' '}
+              <b style={{ color: EST_COR.active }}>{treinando} treinando</b>
+            </>
+          }
+          maisOpcoes={
+            <>
+              <p>{foco ? 'Clique fora ou no X para voltar à árvore inteira.' : 'Clique num domínio para ver as habilidades.'}</p>
+              <div className="skill-legend" aria-label="Legenda">
+                <span><i style={{ background: EST_COR.mastered }} /> dominada</span>
+                <span><i style={{ background: EST_COR.active }} /> treinando</span>
+                <span><i style={{ background: EST_COR.known }} /> desbloqueada</span>
+                <span><i style={{ background: '#141a24', borderColor: EST_COR.locked }} /> a fazer</span>
+              </div>
+              <p>Anel do domínio = dominadas + treinando.</p>
+            </>
+          }
+        />
       </div>
       <svg ref={svgRef} className="skill-svg" onClick={(e) => e.target === svgRef.current && setFoco(null)}>
         <defs>
@@ -245,11 +307,12 @@ export function SkillTreeView({ notes, onOpen }: Props) {
               const cor = colorForArea(d.dom);
               const on = foco === d.dom;
               const fd = info.dominadas / info.total, ft = info.treinando / info.total;
+              const rot = rotulosDom.get(d.dom)!;
               return (
                 <g
                   key={i}
                   // a insígnia guarda tamanho de tela legível em qualquer zoom (a árvore inteira cabe a ~25%)
-                  transform={`translate(${x},${y}) scale(${Math.max(1, 0.8 / t.k)})`}
+                  transform={`translate(${x},${y}) scale(${rot.esc})`}
                   className={'sk-dom' + (on ? ' on' : '')}
                   style={{ opacity: fora ? 0.25 : 1, cursor: 'pointer' }}
                   onClick={(e) => {
@@ -263,12 +326,12 @@ export function SkillTreeView({ notes, onOpen }: Props) {
                   <path d={arco(34, fd, fd + ft)} fill="none" stroke={EST_COR.active} strokeWidth={6} strokeLinecap="round" />
                   <path d={hexPath(24)} fill={cor} stroke="#0C0E14" strokeWidth={2} style={{ filter: on ? 'url(#sk-glow)' : undefined }} />
                   <text textAnchor="middle" dy="0.36em" className="sk-dom-num">{info.total}</text>
-                  <text textAnchor="middle" y={58} className="sk-dom-nome">
-                    {duasLinhas(d.name).map((l, j) => (
-                      <tspan key={j} x={0} dy={j ? 17 : 0}>{l}</tspan>
+                  <text textAnchor={rot.anchor} y={rot.y} className="sk-dom-nome">
+                    {rot.linhas.map((l, j) => (
+                      <tspan key={j} x={rot.x} dy={j ? 17 : 0}>{l}</tspan>
                     ))}
                   </text>
-                  <text textAnchor="middle" y={duasLinhas(d.name).length > 1 ? 93 : 76} className="sk-dom-sub">
+                  <text textAnchor={rot.anchor} x={rot.x} y={rot.y + rot.linhas.length * 17 + 1} className="sk-dom-sub">
                     <tspan fill={EST_COR.mastered}>★ {info.dominadas}</tspan>
                     <tspan dx={10} fill={EST_COR.active}>▶ {info.treinando}</tspan>
                   </text>
@@ -381,13 +444,6 @@ export function SkillTreeView({ notes, onOpen }: Props) {
         </aside>
       )}
 
-      <div className="skill-legend">
-        <span><i style={{ background: EST_COR.mastered }} /> dominada</span>
-        <span><i style={{ background: EST_COR.active }} /> treinando</span>
-        <span><i style={{ background: EST_COR.known }} /> desbloqueada</span>
-        <span><i style={{ background: '#141a24', borderColor: EST_COR.locked }} /> a fazer</span>
-        <span className="sep">anel do domínio = dominadas + treinando</span>
-      </div>
     </div>
   );
 }

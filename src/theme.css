@@ -1945,3 +1945,23 @@ button.nav-item { border: none; background: transparent; font: inherit; text-ali
 @media (max-width: 720px) {
   .cab-pagina { margin-bottom: var(--e-5); }
 }
+
+/* L9 (UI/UX 16/12/2026): Planejamento. O CSS da tela mora em src/components/planejamento.css (lousa escura,
+   seletor compacto no título, ponto de estado); aqui não há regra de L9. */
+
+/* L11 (UI/UX 16/12/2026): Grafo com a legenda recolhida (abre só "Legenda ▸") e barra do tempo na largura toda;
+   Skill Tree com a legenda em "Mais opções" e sem animação contínua (tela parada = CPU parada). */
+.gl-topo { min-height: 32px; gap: var(--e-3); }
+.graph-legenda.fechada { width: auto; padding: 0 var(--e-3); }
+.graph-tempo { left: var(--e-4); right: var(--e-4); }
+.sk-node.sk-active .sk-core { animation: none; }
+.skill-head { padding-bottom: 0; }
+.skill-head .cab-pagina { margin-bottom: 0; }
+.cab-mais-corpo .skill-legend {
+  position: static; display: flex; flex-wrap: wrap; gap: var(--e-2) var(--e-4); margin: 0 0 var(--e-2);
+  background: none; border: none; padding: 0; backdrop-filter: none; font-size: var(--t-meta);
+}
+@media (max-width: 720px) {
+  .graph-legenda.fechada { right: auto; }
+  .graph-tempo { left: 12px; right: 12px; }
+}
