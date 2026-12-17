@@ -398,8 +398,6 @@ a { color: inherit; text-decoration: none; }
 .skill-svg:active { cursor: grabbing; }
 .sk-link { fill: none; }
 .sk-label { fill: var(--soft); font-family: var(--font); stroke: var(--bg); stroke-width: 3px; paint-order: stroke; pointer-events: none; user-select: none; }
-.sk-node.sk-active .sk-core { animation: sk-pulse 1.9s ease-in-out infinite; }
-@keyframes sk-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
 .skill-legend { position: absolute; right: 20px; bottom: 16px; display: flex; gap: 14px; font-size: var(--t-micro); color: var(--soft); background: rgba(12,14,20,0.72); padding: 8px 12px; border-radius: var(--r-2); border: 1px solid #1e2430; backdrop-filter: blur(4px); }
 .skill-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .skill-legend span.sep { color: var(--faint); border-left: 1px solid var(--line); padding-left: 14px; }
@@ -2171,6 +2169,9 @@ button.nav-item { border: none; background: transparent; font: inherit; text-ali
   .ml-form .fin-tbtn, .ml-form .fin-check, .ml-form .fin-campo input, .ml-form .fin-campo select { min-height: 44px; }
 }
 
+/* L9 (UI/UX 16/12/2026): Planejamento. O CSS da tela mora em src/components/planejamento.css (lousa escura,
+   seletor compacto no título, ponto de estado); aqui não há regra de L9. */
+
 /* L10 (UI/UX 16/12/2026): Aion › Porquês enxuto (item = selo + título + 1 linha; fonte e "Entender" no "Fonte" do item;
    8 por vez + "mostrar mais") e Clientes (só canais com receita à vista; no celular, lista no lugar do diagrama). */
 .ai-pq-compacto .ai-pq-txt {
@@ -2204,4 +2205,20 @@ button.cl-lista-item { cursor: pointer; }
 }
 @media (max-width: 720px) {
   .aion .ai-pq-mais > summary, .aion .ai-pq-mais .ai-pq-bloco, .ai-pq-mais-itens, .aion .ai-filtros .mt-mes { min-height: 44px; }
+}
+
+/* L11 (UI/UX 16/12/2026): Grafo com a legenda recolhida (abre só "Legenda ▸") e barra do tempo na largura toda;
+   Skill Tree com a legenda em "Mais opções" e sem animação contínua (tela parada = CPU parada). */
+.gl-topo { min-height: 32px; gap: var(--e-3); }
+.graph-legenda.fechada { width: auto; padding: 0 var(--e-3); }
+.graph-tempo { left: var(--e-4); right: var(--e-4); }
+.skill-head { padding-bottom: 0; }
+.skill-head .cab-pagina { margin-bottom: 0; }
+.cab-mais-corpo .skill-legend {
+  position: static; display: flex; flex-wrap: wrap; gap: var(--e-2) var(--e-4); margin: 0 0 var(--e-2);
+  background: none; border: none; padding: 0; backdrop-filter: none; font-size: var(--t-meta);
+}
+@media (max-width: 720px) {
+  .graph-legenda.fechada { right: auto; }
+  .graph-tempo { left: 12px; right: 12px; }
 }

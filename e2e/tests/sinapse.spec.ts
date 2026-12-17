@@ -42,7 +42,7 @@ test('carrega e navega todas as views sem erro de runtime (+ screenshots)', asyn
   // Skill Tree (nova view — ramos por domínio)
   await page.locator('a[href="#/skills"]').click()
   // titulo da view, nao o item do nav (getByText casaria com os dois)
-  await expect(page.getByRole('heading', { name: 'Skill Tree' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'O que você já domina' })).toBeVisible()
   await page.waitForTimeout(1500)
   await page.screenshot({ path: `${SHOTS}/7-skills.png`, fullPage: true })
 
@@ -74,6 +74,8 @@ test('legenda do grafo, área aberta na árvore e ficha da Skill Tree', async ({
   // grafo: legenda com uma linha por área; clique destaca e marca a área
   await page.goto('/#/grafo')
   await expect(page.locator('.graph-legenda')).toBeVisible()
+  // a legenda abre recolhida (L11): abrir antes de usar
+  await page.locator('.gl-topo').click()
   const linhas = page.locator('.gl-area')
   expect(await linhas.count()).toBeGreaterThan(3)
   await linhas.first().click()
