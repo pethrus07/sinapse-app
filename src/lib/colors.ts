@@ -39,8 +39,10 @@ export function areaLabel(area: string): string {
     diario: '🗓️ Diário',
     pessoal: '👤 Pessoal',
     financas: '💰 Finanças',
+    carreira: '🧭 Carreira',
   };
-  return map[area?.toLowerCase()] || area;
+  // área nova sem entrada aqui: ao menos começa com maiúscula, como as outras (L13)
+  return map[area?.toLowerCase()] || (area ? area.charAt(0).toUpperCase() + area.slice(1) : area);
 }
 
 export { AREA_COLORS };

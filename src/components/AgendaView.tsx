@@ -154,7 +154,7 @@ export function AgendaView({ agenda, notes, onOpen, onCriarDaily }: Props) {
                   return (
                     <div key={f.id + dia} className={'ag-wcell' + (dia === hoje ? ' hoje' : '') + (vago ? ' vago' : '')}>
                       {ocs.map((oc, i) => <Chip key={i} oc={oc} onOpen={abrir} />)}
-                      {vago && <span className="ag-vago">{f.id === 'livre' ? '—' : 'livre'}</span>}
+                      {/* L13: célula vazia já diz "livre" (o texto tinha 2,1:1 de contraste) */}
                     </div>
                   );
                 })}

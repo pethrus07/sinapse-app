@@ -23,7 +23,8 @@ export function NoteEditor({ mode, note, onIndex, onDone, onCancel }: Props) {
   const [tags, setTags] = useState((note?.tags || []).join(', '));
   const [progresso, setProgresso] = useState(note?.progresso || '');
   const [body, setBody] = useState(
-    mode === 'edit' ? note?.body || '' : `# ${initialTitle || 'Nova nota'}\n\n`
+    // L13: o corpo começa vazio (o "# título" entra sozinho ao salvar; antes repetia o campo Título)
+    mode === 'edit' ? note?.body || '' : ''
   );
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');

@@ -2070,3 +2070,12 @@ button.nav-item { border: none; background: transparent; font: inherit; text-ali
 }
 .ms .mv-legenda-dica > summary { display: grid; min-height: 0; }
 @media (max-width: 720px) { .ms .mv-legenda-dica > summary { width: 44px; height: 44px; } }
+
+/* L13 (UI/UX 16/12/2026): acabamento. Placeholder e traço vazio com contraste ≥ 4,5 (--faint); link-botão fora de texto
+   corrido com alvo de 32 px; wikilink só com cor e sublinhado no hover (fundo + ícone em todo link pesava no texto). */
+.fin-campo input::placeholder, input::placeholder, textarea::placeholder { color: var(--faint); }
+.ag-vago { color: var(--faint); }
+@media (min-width: 721px) { .linkbtn:not(:is(p, li, td, span, label) .linkbtn) { min-height: 32px; display: inline-flex; align-items: center; } }
+.note-body a[href^="wl:"] { background: none; padding: 0; border-radius: 0; }
+.note-body a[href^="wl:"]::before { content: none; }
+.note-body a[href^="wl:"]:hover { text-decoration: underline; }

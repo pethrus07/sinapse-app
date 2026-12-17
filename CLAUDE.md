@@ -339,3 +339,21 @@ VAULT_PATH=/caminho npm run dev   # README.md:39 — vault em outro lugar
   se o gitleaks travar, tirar o segredo do diff.
 - Nunca copiar segredo, token, senha ou chave de API para arquivo versionado (inclusive este).
   A IA "pergunte ao Sinapse" ficou para o fim; se vier, a chave mora fora do repo.
+
+## Sistema visual (UI/UX 16/12/2026, lotes L1 a L13)
+
+Regra do Pedro: pouca informação à vista, muito respiro; o essencial visível, o resto em "Mais opções". Tokens no
+`:root` do `theme.css`: fonte `--t-micro` 11 / `--t-meta` 12,5 / `--t-corpo` 14 (corpo da página) / `--t-leitura` 15,5 /
+`--t-titulo` 18 / `--t-pagina` 26 (pesos 400/600/700); espaço `--e-1..--e-7` (4 a 48); raio `--r-1` 6 / `--r-2` 10 /
+`--r-3` 14 + pílula 999; largura `--w-leitura` 720 e `--w-painel` 1200; `--pad-pagina` 40/24/16 por faixa de tela.
+Tamanho solto novo não entra: usar o token mais perto. Cabeçalho único `CabecalhoPagina.tsx` (eyebrow = nome do menu,
+título = a pergunta da tela, uma linha de resumo, ação primária e "Mais opções" à direita, abas/alternância embaixo).
+Página de painel = `.pad-scroll.pagina-painel` (centra em 1200 pelo padding); leitura = `.pagina-leitura` (720).
+Troca de conteúdo em dois padrões (`Abas.tsx`): `AbasPagina` (no máximo 5 à vista + "Mais ▾"; a ativa escondida aparece
+à vista; o e2e abre pelo `fixtures/abas.ts`) e `Alternancia` (segmento de 32 px, sem emoji). Sem barra de rolagem
+desde o 2cac006: onde rola de lado, `RolaX`/`useRolagem` (IntersectionObserver nos filhos; tabela de um filho só mede a
+posição no máximo 1× por quadro) põem `data-antes`/`data-depois` e o esmaecido aparece só no lado que tem mais; com
+`setas="colunas"` vêm ‹ › e "mais N". Listas longas mostram os primeiros + `MaisN` (Frentes 5, Área 12, Projetos 8 por
+status). Alvo de toque ≥ 32 px (44 no celular). Leve em CPU/RAM (o app roda junto com o Ágora e várias sessões): nada
+de animação contínua, polling ≥ 15 s e parado com a aba escondida, nada de biblioteca nova. Medição e prints da
+aplicação em `qa-parresia/saidas/sinapse-uiux-aplicar/` (fora deste repo).
