@@ -11,6 +11,7 @@ import { MetisEntradas, MetisGastos, MetisPatrimonio, MetisPlano, MetisPronoia, 
 import { FilaClassificar } from './FinanceiroAnalises';
 import { CabecalhoPagina } from './CabecalhoPagina';
 import { RolaX } from './RolaX';
+import { AbasPagina } from './Abas';
 
 // Métis: o módulo financeiro do Sinapse (por dentro segue "financeiro": rota, pasta e formato).
 // Abas no topo, cada uma com rota própria (#/financeiro/<aba>): Visão, Gastos, Entradas, Fluxo,
@@ -144,12 +145,13 @@ export function FinanceiroView({ financeiro, notes, onOpen, onLancar, onAcao, on
     <div className="pad-scroll pagina-painel metis">
       <div className="mt-topo">
         <CabecalhoPagina eyebrow={`Métis${aba !== 'visao' ? ` › ${info.rotulo}` : ''}`} titulo={info.titulo} />
-        <RolaX className="mt-abas" role="tablist" rotulo="Páginas da Métis">
-          {ABAS.map((a) => (
-            <button key={a.aba} role="tab" aria-selected={aba === a.aba} className={'proj-tab' + (aba === a.aba ? ' active' : '')}
-              onClick={() => { setEditarTetos(false); setAba(a.aba); }} title={a.aba === 'pronoia' ? 'Pronoia: o que vem pela frente' : undefined}>{a.rotulo}</button>
-          ))}
-        </RolaX>
+        <AbasPagina
+          itens={ABAS.map((a) => ({ id: a.aba, rotulo: a.rotulo, title: a.aba === 'pronoia' ? 'Pronoia: o que vem pela frente' : undefined }))}
+          principais={['visao', 'gastos', 'entradas', 'lancamentos', 'plano']}
+          ativa={aba}
+          onTrocar={(id) => { setEditarTetos(false); setAba(id); }}
+          rotulo="Páginas da Métis"
+        />
         {info.mes && <SeletorMes {...props} onFoco={setFoco} />}
       </div>
 

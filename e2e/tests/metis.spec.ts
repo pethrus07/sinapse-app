@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { abrirAba } from '../fixtures/abas'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -63,7 +64,7 @@ test('Saldo à mão (cripto) entra no patrimônio; marcar um gasto como pontual 
   const linha = page.locator('.fin-tabela tr', { hasText: MARCA })
   await expect(linha.locator('.fin-tag.st-posicao')).toHaveText('saldo')
 
-  await page.getByRole('tab', { name: 'Patrimônio' }).click()
+  await abrirAba(page, 'Patrimônio')
   const pat = page.locator('[data-grafico="reserva-piso"]')
   await expect(pat.locator('[data-numero="investido"]')).toContainText('R$ 250,00')
 

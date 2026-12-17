@@ -16,6 +16,7 @@ import {
   separarFrentes,
   type Frente,
 } from '../lib/frentes';
+import { AbasPagina } from './Abas';
 
 interface Props {
   notes: Note[];
@@ -39,12 +40,12 @@ export function FrentesView(props: Props) {
     return () => window.removeEventListener('hashchange', ouvir);
   }, []);
   const abas = (
-    <nav className="mt-abas" role="tablist" aria-label="Páginas de Frentes">
-      {([['vagas', 'Vagas'], ['sessoes', 'Sessões']] as const).map(([k, rotulo]) => (
-        <button key={k} role="tab" aria-selected={aba === k} className={'proj-tab' + (aba === k ? ' active' : '')}
-          onClick={() => { window.location.hash = k === 'vagas' ? '/frentes' : '/frentes/sessoes'; }}>{rotulo}</button>
-      ))}
-    </nav>
+    <AbasPagina
+      itens={[{ id: 'vagas', rotulo: 'Vagas' }, { id: 'sessoes', rotulo: 'Sessões' }]}
+      ativa={aba}
+      onTrocar={(k) => { window.location.hash = k === 'vagas' ? '/frentes' : '/frentes/sessoes'; }}
+      rotulo="Páginas de Frentes"
+    />
   );
   if (aba === 'sessoes') {
     return (

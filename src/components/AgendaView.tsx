@@ -6,6 +6,7 @@ import {
   inicioDaSemana, expandir, proximos, diasEntre, rotuloRelativo, dataCurta,
 } from '../lib/agenda';
 import { CabecalhoPagina } from './CabecalhoPagina';
+import { Alternancia } from './Abas';
 
 interface Props {
   agenda: Agenda;
@@ -100,13 +101,7 @@ export function AgendaView({ agenda, notes, onOpen, onCriarDaily }: Props) {
           </p>
         }
       >
-        <div className="ag-tabs">
-          {(['semana', 'mes', 'painel'] as Aba[]).map((a) => (
-            <button key={a} className={'proj-tab' + (aba === a ? ' active' : '')} onClick={() => setAba(a)}>
-              {a === 'semana' ? '📆 Semana' : a === 'mes' ? '🗓️ Mês' : '📊 Painel'}
-            </button>
-          ))}
-        </div>
+        <Alternancia<Aba> opcoes={[['semana', 'Semana'], ['mes', 'Mês'], ['painel', 'Painel']]} ativa={aba} onTrocar={setAba} rotulo="Vista da agenda" />
       </CabecalhoPagina>
 
       {/* ============ SEMANA ============ */}

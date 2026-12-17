@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { abrirAba } from '../fixtures/abas'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 const ymdLocal = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` // dia local, como o app
@@ -235,7 +236,7 @@ test('Patrimônio enxuto: reserva × piso, total investido e o caminho para o Ai
   await expect(res.locator('[role="meter"]')).toHaveAttribute('aria-valuenow', '3300')
   await page.locator('.pad-scroll').screenshot({ path: `${SHOTS}/31-metis-patrimonio-com-posicao.png` })
   // a Pronoia parte das posições marcadas reserva
-  await page.getByRole('tab', { name: 'Pronoia' }).click()
+  await abrirAba(page, 'Pronoia')
   await expect(page.locator('[data-grafico="reserva"] .fg-leitura')).toContainText('Hoje')
   expect(erros, erros.join('\n')).toEqual([])
 })
@@ -262,7 +263,7 @@ test('Plano: sem teto até definir; definir grava orcamento.md (só na cópia) e
   await page.locator('.pad-scroll').screenshot({ path: `${SHOTS}/32-metis-plano-com-teto.png` })
 
   // com menos de 3 meses completos, a Pronoia passa a usar o teto das variáveis: 540 + 700
-  await page.getByRole('tab', { name: 'Pronoia' }).click()
+  await abrirAba(page, 'Pronoia')
   await expect(page.locator('[data-grafico="sobra"] .fg-leitura')).toContainText('R$ 1.240,00')
   // e Gastos mostra o teto (traço) e quem passou
   await page.getByRole('tab', { name: 'Gastos' }).click()

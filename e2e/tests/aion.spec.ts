@@ -1,4 +1,5 @@
 import { test, expect, type Browser, type Page } from '@playwright/test'
+import { abrirAba } from '../fixtures/abas'
 import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { ARQ_POSICOES, gravarPosicoesFalsas } from '../fixtures/aion-falso'
@@ -199,7 +200,7 @@ test('Escritas só na cópia: observação, regra (a Carteira passa a mostrar o 
   await expect(page.locator('[data-grafico="por-tipo"]')).toContainText('2 de 3 tipos fora da faixa')
   await expect(page.locator('[data-porque="cripto"]')).toContainText('acima do alvo')
   // estudo
-  await page.getByRole('tab', { name: 'Estudo' }).click()
+  await abrirAba(page, 'Estudo')
   await page.getByLabel('Progresso do bloco 1', { exact: true }).selectOption('estudando')
   await expect(page.locator('[data-bloco="1"]')).toHaveAttribute('data-progresso', 'estudando')
   expect(readFileSync(AION_ARQS[3], 'utf8')).toContain('"1": "estudando"')

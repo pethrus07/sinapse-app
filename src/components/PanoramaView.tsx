@@ -3,6 +3,7 @@ import type { Note } from '../types';
 import { CabecalhoPagina } from './CabecalhoPagina';
 import { QuadroTarefas } from './QuadroTarefas';
 import { RolaX } from './RolaX';
+import { Alternancia } from './Abas';
 
 interface Props {
   notes: Note[];
@@ -85,11 +86,7 @@ export function PanoramaView({ notes, onOpen, onIndex }: Props) {
   return (
     <div className="pad-scroll">
       <CabecalhoPagina eyebrow="Panorama" titulo="Onde cada projeto está" resumo={`${projetos.length} projetos, e quando cada um andou.`}>
-        <div className="ag-tabs">
-          <button className={'proj-tab' + (visao === 'quadro' ? ' active' : '')} onClick={() => setVisao('quadro')}>Quadro</button>
-          <button className={'proj-tab' + (visao === 'tarefas' ? ' active' : '')} onClick={() => setVisao('tarefas')}>Tarefas</button>
-          <button className={'proj-tab' + (visao === 'ano' ? ' active' : '')} onClick={() => setVisao('ano')}>Linha do ano</button>
-        </div>
+        <Alternancia<'quadro' | 'tarefas' | 'ano'> opcoes={[['quadro', 'Quadro'], ['tarefas', 'Tarefas'], ['ano', 'Linha do ano']]} ativa={visao} onTrocar={setVisao} rotulo="Vista do panorama" />
       </CabecalhoPagina>
       {visao === 'quadro' && <Quadro projetos={projetos} onOpen={onOpen} />}
       {visao === 'tarefas' && <Tarefas projetos={projetos} onOpen={onOpen} onIndex={onIndex} />}

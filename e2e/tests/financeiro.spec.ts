@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
+import { abrirAba } from '../fixtures/abas'
 import { mkdirSync } from 'node:fs'
 
 const SHOTS = 'shots'
@@ -28,7 +29,7 @@ test('Financeiro: resumo, lista e o aviso de "sem data"', async ({ page }) => {
   await page.screenshot({ path: `${SHOTS}/11-financeiro.png`, fullPage: true })
 
   // projecao mes a mes mora na Pronoia (Métis › Pronoia)
-  await page.getByRole('tab', { name: 'Pronoia' }).click()
+  await abrirAba(page, 'Pronoia')
   await expect(page.getByRole('heading', { name: /Projeção mês a mês/ })).toBeVisible()
   await page.locator('[data-grafico="projecao"]').getByText('Mais opções').click()
   await expect(page.locator('.fin-proj tbody tr').first()).toBeVisible()
@@ -38,7 +39,7 @@ test('Financeiro: resumo, lista e o aviso de "sem data"', async ({ page }) => {
   await page.getByRole('button', { name: /Painel/ }).click()
   await expect(page.getByText(/Reserva falsa/)).toHaveCount(0)
   await page.locator('a[href="#/financeiro"]').click()
-  await page.getByRole('tab', { name: 'Pronoia' }).click()
+  await abrirAba(page, 'Pronoia')
   await expect(page.locator('[data-grafico="projecao"]')).toBeVisible()
 
   expect(erros, erros.join('\n')).toEqual([])
