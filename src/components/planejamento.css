@@ -1,28 +1,47 @@
-/* Planejamento: abas dos quadros em cima, lousa ocupando o resto da tela (29/11/2026). */
-.planejamento { position: absolute; inset: 0; display: flex; flex-direction: column; padding: 22px 28px 16px; gap: 10px; }
-.plan-topo { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
-.plan-topo .page-title { margin-bottom: 2px; }
-.plan-acoes { display: flex; gap: 8px; flex-wrap: wrap; }
-.plan-btn { background: var(--panel2); border: 1px solid var(--line); color: var(--ink); border-radius: 9px; padding: 8px 14px; font: inherit; font-size: 14px; cursor: pointer; }
-.plan-btn:hover { border-color: var(--accent-dim); }
-.plan-btn:focus-visible, .plan-aba:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.plan-abas { display: flex; gap: 10px; flex-wrap: wrap; }
-.plan-aba { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 9px 16px; color: var(--ink); cursor: pointer; font: inherit; min-width: 200px; text-align: left; }
-.plan-aba span { font-size: 12px; color: var(--faint); }
-.plan-aba.ativa { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-dim) inset; }
-.plan-aba.antigo b { color: var(--soft); }
-.plan-status { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.plan-estado { font-size: 12.5px; font-family: var(--mono); padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--soft); }
-.plan-salvo { color: var(--accent); border-color: var(--accent-dim); }
+/* Planejamento: cabeçalho padrão com o seletor do quadro no título, lousa ocupando o resto da tela
+   (29/11/2026; L9 da revisão de UI/UX em 16/12/2026: lousa escura, seletor compacto, tokens do L3). */
+.planejamento { position: absolute; inset: 0; display: flex; flex-direction: column; padding: var(--e-6) var(--pad-pagina) var(--e-4); gap: var(--e-3); }
+.planejamento .cab-pagina { margin-bottom: 0; }
+.planejamento .cab-titulo { margin-bottom: 0; }
+
+/* título = seletor compacto: o <select> nativo fica invisível por cima do nome (leve, teclado e leitor de tela de graça) */
+.plan-titulo { display: inline-flex; align-items: center; gap: var(--e-3); max-width: 100%; }
+.plan-seletor { position: relative; display: inline-flex; align-items: center; gap: var(--e-2); min-width: 0; border-radius: var(--r-2); padding: 0 var(--e-2) 0 0; }
+.plan-seletor select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font: inherit; font-size: var(--t-corpo); }
+.plan-seletor-nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plan-seletor-seta { color: var(--faint); font-size: var(--t-corpo); }
+.plan-seletor:hover .plan-seletor-seta { color: var(--accent); }
+.plan-seletor:focus-within { outline: 2px solid var(--accent); outline-offset: 4px; }
+.plan-seletor select option, .plan-seletor select optgroup { background: var(--panel2); color: var(--ink); }
+
+/* estado da gravação: um ponto discreto ao lado do nome (o texto fica em "Mais opções") */
+.plan-ponto { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; background: var(--accent); opacity: 0.7; }
+.plan-ponto-pendente, .plan-ponto-salvando { background: var(--amber); opacity: 1; }
+.plan-ponto-erro { background: #ff8a8a; opacity: 1; }
+
+.plan-novo { height: 36px; padding: 0 var(--e-4); font-size: var(--t-corpo); }
+.plan-arquivo { font-family: var(--mono); font-size: var(--t-micro); color: var(--faint); word-break: break-all; }
+.plan-estado-txt { font-weight: 600; }
+.plan-salvo { color: var(--accent); }
 .plan-pendente, .plan-salvando { color: var(--amber); }
-.plan-erro { color: #ffb4b4; border-color: #7a2b2b; }
-.plan-erro-msg { color: #ffb4b4; font-size: 13px; }
-.plan-arquivo { margin-left: auto; font-family: var(--mono); }
-div.plan-erro { background: #2a1416; border: 1px solid #7a2b2b; border-radius: 10px; padding: 10px 14px; }
-.plan-tela { flex: 1; min-height: 480px; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: #fff; }
-.plan-tela .excalidraw { --color-primary: #1d4ed8; }
-@media (max-width: 760px) {
-  .planejamento { padding: 14px 12px 10px; }
-  .plan-aba { min-width: 0; flex: 1 1 140px; }
-  .plan-arquivo { display: none; }
+.plan-erro { color: #ffb4b4; }
+
+.plan-status { display: flex; align-items: center; gap: var(--e-3); flex-wrap: wrap; }
+.plan-erro-msg { color: #ffb4b4; font-size: var(--t-meta); }
+div.plan-erro { background: #2a1416; border: 1px solid #7a2b2b; border-radius: var(--r-2); padding: var(--e-2) var(--e-4); }
+
+/* lousa escura: o fundo do contêiner já é o do tema escuro do Excalidraw (#121212) enquanto a cena chega */
+.plan-tela { position: relative; flex: 1; min-height: 320px; border-radius: var(--r-3); overflow: hidden; border: 1px solid var(--line); background: #121212; }
+.plan-abrindo { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--faint); font-size: var(--t-meta); pointer-events: none; }
+.plan-tela .excalidraw { position: relative; z-index: 1; }
+/* a mensagem do próprio Excalidraw ("Loading scene…", em inglês) dá lugar à nossa */
+.plan-tela .LoadingMessage { display: none; }
+
+@media (max-width: 720px) {
+  .planejamento { padding: var(--e-4) var(--pad-pagina) var(--e-3); gap: var(--e-2); }
+  .planejamento .cab-titulo { font-size: var(--t-titulo); }
+  /* nome do quadro na linha inteira; "Quadro novo" e "Mais opções" logo abaixo */
+  .planejamento .cab-linha { gap: var(--e-2); }
+  .plan-novo { height: 44px; padding: 0 var(--e-3); }
+  .plan-tela { min-height: 0; }
 }

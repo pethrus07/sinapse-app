@@ -1,6 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import type { QuadroInfo } from '../types';
 import { lerCenaQuadro, lerQuadros, novoQuadro, salvarCenaQuadro } from '../lib/api';
+import { calcarLacoDoLaser } from '../lib/excalidrawSemLaco';
+import { CabecalhoPagina } from './CabecalhoPagina';
 import { carregarFonteDoTexto } from './DesenhoView';
 import './planejamento.css';
 
@@ -11,6 +13,9 @@ import './planejamento.css';
 // o servidor responde 409 e a tela pede para recarregar em vez de gravar por cima.
 
 (window as any).EXCALIDRAW_ASSET_PATH = '/excalidraw-ryze/';
+// lousa parada não pede quadro ao navegador (o laço do laser do Excalidraw 0.17 pedia 60 por segundo)
+calcarLacoDoLaser();
+const CHAVE_ULTIMO = 'sinapse.planejamento.ultimo';
 const Excalidraw = lazy(() => import('@excalidraw/excalidraw').then((m) => ({ default: m.Excalidraw })));
 
 type Estado = 'salvo' | 'pendente' | 'salvando' | 'erro';
@@ -88,22 +93,26 @@ function Lousa({ q, onEstado }: { q: QuadroInfo; onEstado: (e: Estado, msg?: str
   }, [gravar]);
 
   if (erro) return <div className="plan-erro">Não abriu o quadro: {erro}</div>;
-  if (!cena) return <p className="muted pad">Abrindo o quadro…</p>;
+  // L9: a lousa é escura desde o primeiro quadro (antes: retângulo branco com "Loading scene…").
+  // O tema escuro do Excalidraw é só aparência (filtro na tela): a cena gravada não muda.
+  const abrindo = <p className="plan-abrindo">Abrindo o quadro…</p>;
+  if (!cena) return <div className="plan-tela plan-tela-vazia">{abrindo}</div>;
   return (
     <div
       className="plan-tela"
       onPointerDownCapture={() => (mexeu.current = true)}
       onKeyDownCapture={() => (mexeu.current = true)}
     >
-      <Suspense fallback={<p className="muted pad">Carregando a lousa…</p>}>
+      {abrindo}
+      <Suspense fallback={null}>
         <Excalidraw
           excalidrawAPI={(a: any) => {
             if (!a || api.current === a) return;
             api.current = a;
             setTimeout(() => a.scrollToContent(undefined, { fitToViewport: true, viewportZoomFactor: 0.8 }), 150);
           }}
-          initialData={{ elements: cena.elements, appState: { ...cena.appState, theme: 'light' }, files: cena.files }}
-          theme="light"
+          initialData={{ elements: cena.elements, appState: { ...cena.appState, theme: 'dark' }, files: cena.files }}
+          theme="dark"
           langCode="pt-BR"
           onChange={(els: readonly any[], appState: any, files: any) => {
             if (!viva.current) return; // a lousa desmontando também chama onChange, com a cena vazia
@@ -125,13 +134,29 @@ function Lousa({ q, onEstado }: { q: QuadroInfo; onEstado: (e: Estado, msg?: str
   );
 }
 
+// L9 (P4): sem id na rota, abre o último quadro usado; senão o primeiro em uso que não seja de teste
+function quadroPadrao(lista: QuadroInfo[]): QuadroInfo | undefined {
+  let ultimo: string | null = null;
+  try {
+    ultimo = localStorage.getItem(CHAVE_ULTIMO);
+  } catch {
+    /* sem localStorage: segue o padrão */
+  }
+  return (
+    lista.find((q) => q.id === ultimo) ||
+    lista.find((q) => q.status === 'ativo' && !/\bteste\b/i.test(q.titulo)) ||
+    lista.find((q) => q.status === 'ativo') ||
+    lista[0]
+  );
+}
+
 export function PlanejamentoView({ id, onIr }: { id?: string; onIr: (id: string) => void }) {
   const [lista, setLista] = useState<QuadroInfo[] | null>(null);
   const [erroLista, setErroLista] = useState('');
   const [estado, setEstado] = useState<Estado>('salvo');
   const [msg, setMsg] = useState('');
   const [recarga, setRecarga] = useState(0);
-  const aberto = lista?.find((q) => q.id === id) || lista?.[0];
+  const aberto = (id && lista?.find((q) => q.id === id)) || (lista ? quadroPadrao(lista) : undefined);
 
   const carregar = useCallback(() => {
     lerQuadros()
@@ -139,6 +164,14 @@ export function PlanejamentoView({ id, onIr }: { id?: string; onIr: (id: string)
       .catch((e) => setErroLista(String(e.message || e)));
   }, []);
   useEffect(carregar, [carregar]);
+  useEffect(() => {
+    if (!aberto) return;
+    try {
+      localStorage.setItem(CHAVE_ULTIMO, aberto.id);
+    } catch {
+      /* sem localStorage */
+    }
+  }, [aberto?.id]);
 
   async function criar(base?: string) {
     const titulo = window.prompt(base ? 'Título da cópia:' : 'Título do quadro novo:', base ? `${aberto?.titulo} (cópia)` : '');
@@ -155,46 +188,70 @@ export function PlanejamentoView({ id, onIr }: { id?: string; onIr: (id: string)
   }
 
   const rotulo = { salvo: 'salvo no vault', pendente: 'editando…', salvando: 'salvando…', erro: 'não salvou' }[estado];
+  const emUso = lista?.filter((q) => q.status === 'ativo') || [];
+  const anteriores = lista?.filter((q) => q.status !== 'ativo') || [];
+  const opcao = (q: QuadroInfo) => (
+    <option key={q.id} value={q.id}>
+      {q.titulo}{q.periodo ? ` · ${q.periodo}` : ''}
+    </option>
+  );
+
+  // L9 (P2/P3): cabeçalho padrão; o seletor compacto (nome do quadro ▾) é o título e a lousa ganha a
+  // altura que os cartões dos quadros ocupavam. Duplicar, caminho do arquivo e o texto do estado vão
+  // para "Mais opções"; à vista fica só um ponto ao lado do nome.
+  const titulo = aberto ? (
+    <span className="plan-titulo">
+      <span className="plan-seletor">
+        <select
+          aria-label="Quadro aberto"
+          value={aberto.id}
+          onChange={(e) => onIr(e.target.value)}
+        >
+          {emUso.length > 0 && <optgroup label="Em uso">{emUso.map(opcao)}</optgroup>}
+          {anteriores.length > 0 && <optgroup label="Anteriores">{anteriores.map(opcao)}</optgroup>}
+        </select>
+        <span className="plan-seletor-nome" aria-hidden="true">{aberto.titulo}</span>
+        <span className="plan-seletor-seta" aria-hidden="true">▾</span>
+      </span>
+      <span className={'plan-ponto plan-ponto-' + estado} role="status" aria-label={rotulo} title={rotulo} />
+    </span>
+  ) : (
+    'Planejamento'
+  );
+
   return (
     <div className="planejamento">
-      <div className="plan-topo">
-        <div>
-          <h1 className="page-title">🧩 Planejamento</h1>
-          <p className="muted small">Quadros livres: arraste, escreva, ligue com setas. Tudo grava sozinho no vault.</p>
-        </div>
-        <div className="plan-acoes">
-          <button className="plan-btn" onClick={() => criar()}>＋ Quadro novo</button>
-          {aberto?.temCena && <button className="plan-btn" onClick={() => criar(aberto.id)}>Duplicar este</button>}
-        </div>
-      </div>
+      <CabecalhoPagina
+        eyebrow="Planejamento"
+        titulo={titulo}
+        acao={<button className="btn primary plan-novo" onClick={() => criar()}>+ Quadro novo</button>}
+        maisOpcoes={
+          <>
+            <p>Quadros livres: arraste, escreva, ligue com setas. Tudo grava sozinho no vault.</p>
+            {aberto && (
+              <>
+                <p>
+                  Estado: <b className={'plan-estado-txt plan-' + estado}>{rotulo}</b>
+                  {aberto.status !== 'ativo' && ' · quadro anterior'}
+                </p>
+                <p className="plan-arquivo">{aberto.rel.replace(/\.md$/, '.excalidraw')}</p>
+              </>
+            )}
+            {aberto?.temCena && (
+              <button className="btn" onClick={() => criar(aberto.id)}>Duplicar este quadro</button>
+            )}
+          </>
+        }
+      />
 
       {erroLista && <div className="plan-erro">Não consegui ler os quadros ({erroLista}). O app precisa estar rodando pelo `npm run dev`.</div>}
-      {lista && (
-        <div className="plan-abas" role="tablist" aria-label="Quadros">
-          {lista.map((q) => (
-            <button
-              key={q.id}
-              role="tab"
-              aria-selected={q.id === aberto?.id}
-              className={'plan-aba' + (q.id === aberto?.id ? ' ativa' : '') + (q.status !== 'ativo' ? ' antigo' : '')}
-              onClick={() => onIr(q.id)}
-            >
-              <b>{q.titulo}</b>
-              <span>{q.status === 'ativo' ? 'em uso' : 'anterior'}{q.periodo ? ` · ${q.periodo}` : ''}</span>
-            </button>
-          ))}
-          {!lista.length && <div className="muted">Nenhum quadro ainda. Crie o primeiro.</div>}
-        </div>
-      )}
-
-      {aberto && (
+      {lista && !lista.length && <div className="muted">Nenhum quadro ainda. Crie o primeiro.</div>}
+      {aberto && estado === 'erro' && (
         <div className="plan-status">
-          <span className={'plan-estado plan-' + estado}>{rotulo}</span>
-          {msg && estado === 'erro' && <span className="plan-erro-msg">{msg}</span>}
-          {estado === 'erro' && /mudou fora/.test(msg) && (
-            <button className="plan-btn" onClick={() => { setEstado('salvo'); setMsg(''); setRecarga((n) => n + 1); }}>Recarregar</button>
+          <span className="plan-erro-msg">Não salvou{msg ? `: ${msg}` : ''}</span>
+          {/mudou fora/.test(msg) && (
+            <button className="btn" onClick={() => { setEstado('salvo'); setMsg(''); setRecarga((n) => n + 1); }}>Recarregar</button>
           )}
-          <span className="muted small plan-arquivo">{aberto.rel.replace(/\.md$/, '.excalidraw')}</span>
         </div>
       )}
       {aberto && !aberto.temCena && <div className="plan-erro">Este quadro não tem desenho ({aberto.rel}).</div>}
@@ -205,6 +262,7 @@ export function PlanejamentoView({ id, onIr }: { id?: string; onIr: (id: string)
           onEstado={(e, m) => { setEstado(e); setMsg(m || ''); }}
         />
       )}
+      {!lista && !erroLista && <div className="plan-tela plan-tela-vazia"><p className="plan-abrindo">Abrindo o quadro…</p></div>}
     </div>
   );
 }
