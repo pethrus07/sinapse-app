@@ -1878,3 +1878,32 @@ button.nav-item { border: none; background: transparent; font: inherit; text-ali
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 22px), transparent 100%);
           mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 22px), transparent 100%);
 }
+
+/* L2 (UI/UX 16/12/2026): o menu inteiro cabe no 1366×768 e no XPS. As estatísticas (nível, notas, conexões…) saíram da
+   lateral para "Mais opções" da Árvore; busca e nova nota numa linha só. */
+.search { display: flex; gap: 6px; align-items: center; }
+.search input { flex: 1; min-width: 0; height: 36px; }
+.search-nova {
+  width: 36px; height: 36px; flex-shrink: 0; display: grid; place-items: center; border-radius: 9px; cursor: pointer;
+  border: 1px solid var(--accent-dim); background: rgba(44,212,192,0.06); color: var(--accent);
+}
+.search-nova:hover { background: rgba(44,212,192,0.14); }
+.search-nova:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.brand { padding: 16px 18px 12px; }
+.nav-item { padding: 7px 10px; }
+.nav-grupo .nav-label { padding: 8px 10px 3px; }
+.nav-grupo + .nav-grupo { margin-top: 4px; }
+/* "Mais opções": o que não é essencial fica recolhido (regra do Pedro: pouca informação à vista) */
+.mais-opcoes > summary {
+  cursor: pointer; list-style: none; color: var(--faint); font-size: 12.5px; min-height: 32px;
+  display: inline-flex; align-items: center; gap: 6px;
+}
+.mais-opcoes > summary::-webkit-details-marker { display: none; }
+.mais-opcoes > summary::before { content: '+'; font-family: var(--mono); }
+.mais-opcoes[open] > summary::before { content: '−'; }
+.mais-opcoes > summary:hover { color: var(--accent); }
+.tree-mais { position: relative; z-index: 2; }
+.tree-mais .stats { border: none; padding: 8px 0 0; background: transparent; max-width: 320px; }
+@media (max-width: 720px) {
+  .sidebar .search-nova { display: none; }
+}

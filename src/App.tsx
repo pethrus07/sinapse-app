@@ -336,7 +336,7 @@ export default function App() {
   } else if (route.type === 'panorama') {
     main = <PanoramaView notes={notes} onOpen={(id) => go('/note/' + encodeURIComponent(id))} onIndex={applyIndex} />;
   } else if (route.type === 'arvore') {
-    main = <TreeView notes={notes} onOpen={(id) => go('/note/' + encodeURIComponent(id))} />;
+    main = <TreeView notes={notes} onOpen={(id) => go('/note/' + encodeURIComponent(id))} maisOpcoes={<StatsPanel stats={stats} />} />;
   } else if (route.type === 'agenda') {
     main = (
       <AgendaView
@@ -404,11 +404,12 @@ export default function App() {
             <Icone nome={recolhida ? 'abrir' : 'recolher'} />
           </button>
         </div>
+        {/* busca e nova nota numa linha só (L2): o menu inteiro cabe no 1366×768 e no XPS */}
         <div className="search">
-          <input ref={campoBusca} placeholder="Buscar…" value={query} onChange={(e) => onSearchChange(e.target.value)} />
-        </div>
-        <div className="newnote">
-          <button onClick={() => go('/nova')}>＋ Nova nota</button>
+          <input ref={campoBusca} placeholder="Buscar…" aria-label="Buscar" value={query} onChange={(e) => onSearchChange(e.target.value)} />
+          <button type="button" className="search-nova" onClick={() => go('/nova')} aria-label="Nova nota" title="Nova nota">
+            <Icone nome="nova" />
+          </button>
         </div>
         {/* barra recolhida: busca e nova nota viram ícones (a busca abre a barra e põe o cursor no campo) */}
         <div className="lateral-acoes">
@@ -472,7 +473,6 @@ export default function App() {
             })}
           </div>
         </nav>
-        <StatsPanel stats={stats} />
         {recolhida && dica && (
           <div className="lateral-dica" role="tooltip" style={{ top: dica.y }}>
             {dica.texto}

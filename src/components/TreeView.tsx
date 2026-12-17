@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import * as d3 from 'd3';
 import type { Note } from '../types';
 import { areaLabel, colorForArea } from '../lib/colors';
@@ -6,6 +7,8 @@ import { areaLabel, colorForArea } from '../lib/colors';
 interface Props {
   notes: Note[];
   onOpen: (id: string) => void;
+  /** números do vault (nível, notas, conexões…), que saíram do menu lateral (L2) */
+  maisOpcoes?: ReactNode;
 }
 
 // Galho do meio dentro de uma área: o estado da nota (o tipo quase sempre é "nota" e não separa nada)
@@ -33,7 +36,7 @@ const saida = (d: any) => (d.root ? 12 : d.isArea ? PILL + 4 : d.grupo ? largura
 
 // Árvore do vault: abre com as áreas fechadas (o desenho inteiro cabe na tela) e uma área por vez se
 // abre, com as notas agrupadas por estado. A visão se enquadra sozinha a cada abertura.
-export function TreeView({ notes, onOpen }: Props) {
+export function TreeView({ notes, onOpen, maisOpcoes }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const zoomRef = useRef<any>(null);
@@ -155,6 +158,12 @@ export function TreeView({ notes, onOpen }: Props) {
           {notes.length} notas em {areas.length} áreas · {ativasTotal} em andamento.{' '}
           {aberta ? 'Clique na área de novo para fechar, ou em outra para trocar.' : 'Clique numa área para abrir os galhos.'}
         </p>
+        {maisOpcoes && (
+          <details className="mais-opcoes tree-mais">
+            <summary>Mais opções</summary>
+            {maisOpcoes}
+          </details>
+        )}
       </div>
       <svg ref={svgRef} className="tree-svg">
         <g transform={`translate(${t.x},${t.y}) scale(${t.k})`}>
