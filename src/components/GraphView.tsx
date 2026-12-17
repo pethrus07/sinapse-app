@@ -20,7 +20,8 @@ export function GraphView({ data, onSelect }: Props) {
   const [foco, setFoco] = useState<string | null>(null);
   const focoRef = useRef<string | null>(null);
   const redesenhar = useRef<() => void>(() => {});
-  const [legendaAberta, setLegendaAberta] = useState(true);
+  // no celular a legenda aberta cobria 2/3 da tela: começa recolhida
+  const [legendaAberta, setLegendaAberta] = useState(() => typeof window === 'undefined' || window.innerWidth > 720);
 
   const areas = useMemo(() => {
     const m = new Map<string, number>();
@@ -121,9 +122,12 @@ export function GraphView({ data, onSelect }: Props) {
       const q = (l: number[], f: number) => l[Math.floor((l.length - 1) * f)];
       const x0 = q(xs, 0.05), x1 = q(xs, 0.95), y0 = q(ys, 0.05), y1 = q(ys, 0.95);
       const cx = xs.reduce((a, b) => a + b, 0) / xs.length, cy = ys.reduce((a, b) => a + b, 0) / ys.length;
-      const livreW = width - 290, livreH = height - 70; // à direita da legenda
+      // à direita da legenda; no celular a legenda fica em cima, recolhida: o grafo usa a largura toda
+      const estreito = width <= 720;
+      const esq = estreito ? 0 : 280;
+      const livreW = width - (estreito ? 0 : 290), livreH = height - (estreito ? 150 : 70);
       const k = 0.88 * Math.min(1.3, livreW / (x1 - x0 + 220), livreH / (y1 - y0 + 120));
-      transform = d3.zoomIdentity.translate(280 + livreW / 2 - cx * k, 20 + livreH / 2 - cy * k).scale(k);
+      transform = d3.zoomIdentity.translate(esq + livreW / 2 - cx * k, (estreito ? 70 : 20) + livreH / 2 - cy * k).scale(k);
     }
     sim.alpha(0.03).on('tick', draw).restart();
 

@@ -184,6 +184,31 @@ export function AgendaView({ agenda, notes, onOpen, onCriarDaily }: Props) {
             })}
           </div>
 
+          {/* celular (≤ 720 px): a grade de 7 colunas quebrava o texto letra a letra; vira lista por dia */}
+          <div className="ag-lista" data-testid="agenda-lista">
+            {semana.dias.map((dia) => {
+              const d = parseYmd(dia);
+              const ocs = semana.mapa.get(dia) || [];
+              const datas = ocs.filter((o) => !o.faixa);
+              const rotina = ocs.filter((o) => o.faixa);
+              const dl = dailyPorDia.get(dia);
+              return (
+                <section key={'l' + dia} className={'ag-ldia' + (dia === hoje ? ' hoje' : '')}>
+                  <header className="ag-ldia-topo">
+                    <span className="ag-wdow">{DIA_CURTO[d.getDay()]}</span>
+                    <span className="ag-wnum">{d.getDate()}</span>
+                    {dl && <button className="ag-daily tem" onClick={() => onOpen(dl.id)}>✎ daily</button>}
+                  </header>
+                  {datas.map((oc, i) => <Chip key={'d' + i} oc={oc} onOpen={abrir} />)}
+                  {rotina.length > 0 && (
+                    <div className="ag-lrotina">{rotina.map((o) => o.titulo).join(' · ')}</div>
+                  )}
+                  {!datas.length && !rotina.length && <span className="ag-lvazio">livre</span>}
+                </section>
+              );
+            })}
+          </div>
+
           <p className="muted small ag-rodape">
             <b>intermediável</b> = trabalho e aula ocupam a faixa, mas dá pra encaixar outra coisa dentro.
             É onde cabe estudar, adiantar AS e mexer em projeto — o tempo desta rotina é interstício, não bloco vazio.

@@ -595,6 +595,19 @@ button.ag-chip:hover, a.ag-chip:hover { border-color: var(--line); background: #
   .ag-wlabel span { display: none; }
   .ag-inter { display: none; }
 }
+/* lista por dia (só no celular) */
+.ag-lista { display: none; flex-direction: column; gap: 8px; }
+.ag-ldia { background: var(--panel); border-radius: 12px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.ag-ldia.hoje { box-shadow: inset 3px 0 0 var(--accent); }
+.ag-ldia-topo { display: flex; align-items: baseline; gap: 8px; }
+.ag-ldia-topo .ag-daily { margin-left: auto; min-height: 32px; }
+.ag-ldia.hoje .ag-wdow { color: var(--accent); }
+.ag-lrotina { font-size: 12.5px; color: var(--faint); line-height: 1.4; }
+.ag-lvazio { font-size: 12.5px; color: var(--faint); }
+@media (max-width: 720px) {
+  .ag-week { display: none; }
+  .ag-lista { display: flex; }
+}
 
 /* ---------- Financeiro (#/financeiro) ---------- */
 .fin-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 10px; margin-bottom: 14px; }
@@ -1841,6 +1854,19 @@ button.nav-item { border: none; background: transparent; font: inherit; text-ali
   .nav-grupo + .nav-grupo { margin-top: 0; padding-top: 0; border-top: none; }
   .nav-grupo-areas { display: none; }
   .nav-item.active::before { display: none; }
+  /* menu "recolhido" salvo não vale no celular: a faixa sobrepunha ícone e texto (L1, G1) */
+  .lateral-recolhida .lateral-topo { flex-direction: row; padding: 0; }
+  .lateral-recolhida .nav { padding: 6px 8px; align-items: center; }
+  .lateral-recolhida .nav-grupo { width: auto; align-items: center; }
+  .lateral-recolhida .nav-item { width: auto; height: auto; padding: 7px 10px; justify-content: flex-start; border-radius: 8px; }
+  .lateral-recolhida .nav-item .nav-ico { width: 20px; height: 20px; }
+  /* padding da página não soma com o do contêiner interno (L1, C4/K4/K5) */
+  .cl-page, .area-page { padding-left: 0; padding-right: 0; padding-top: 0; }
+  .note { padding: 22px 16px 60px; }
+  /* grafo: a barra do tempo não sai da tela */
+  .graph-tempo { left: 12px; right: 12px; bottom: 12px; gap: 8px; padding: 6px 10px; }
+  .gt-data { min-width: 0; }
+  .graph-legenda { width: auto; right: 12px; left: 12px; top: 12px; max-height: calc(100% - 100px); }
 }
 
 /* Sem barra de rolagem visível em lugar nenhum (16/12/2026, o Pedro: "não gosto do scroll visível, nem no menu, nem no
