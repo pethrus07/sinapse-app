@@ -132,7 +132,7 @@ test('Quadro (padrão): cinco colunas (Concluído hoje recolhida), blocos curtos
   const resp = page.waitForResponse((r) => r.url().endsWith('/api/mestra') && r.ok())
   await page.goto('/#/frentes/sessoes')
   await resp
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('3 coisas esperam você')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('3 pedidos esperam você')
   await expect(page.getByRole('tab', { name: 'Sessões' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('tab', { name: 'Quadro' })).toHaveAttribute('aria-selected', 'true')
 
@@ -153,7 +153,7 @@ test('Quadro (padrão): cinco colunas (Concluído hoje recolhida), blocos curtos
   await expect(colCon).toHaveAttribute('data-aberta', 'nao')
   await expect(colCon.getByTestId('mv-concluido')).toHaveCount(0)
   await expect(colCon.getByTestId('mv-concluido-alternar')).toHaveText(/^Concluído hoje · \d+$/)
-  await expect(page.locator('.mv-head .fr-leitura')).toHaveText(/^3 esperando você · 1 andando · \d+ concluídos hoje$/)
+  await expect(page.locator('.mv-head .fr-leitura')).toHaveText(/^em \d+ frentes? · 1 andando · \d+ concluídos hoje$/)
   // resposta não executada em 30 min: volta para Esperando, por último, com selo e âmbar mais fraco
   const blocoF = colEsp.getByTestId('mv-bloco').last()
   await expect(blocoF).toContainText('Sessão falsa F')
@@ -196,7 +196,7 @@ test('Quadro (padrão): cinco colunas (Concluído hoje recolhida), blocos curtos
   // "Já resolvi" grava o resolvido; o pedido sai e a sessão deixa a coluna "Esperando você"
   await gaveta.getByRole('button', { name: 'Já resolvi' }).click()
   await expect(gaveta.getByTestId('espera-ok')).toHaveCount(0)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('2 coisas esperam você')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('2 pedidos esperam você')
   const inbox = readFileSync(join(TMP, 'estado', 'mestra', 'eventos.jsonl'), 'utf8')
   expect(inbox).toContain('"resolve":["abc123"]')
   await page.keyboard.press('Escape')
@@ -279,7 +279,7 @@ test('Responder pela gaveta: Sim, texto com Enter, estado "respondido" e a CLI d
   await expect(pedido.getByTestId('mv-resposta')).toContainText('fazendo o que você pediu')
   await expect(pedido.getByTestId('mv-resposta')).toContainText('Sim')
   await expect(pedido.getByTestId('mv-resposta-meta')).toHaveText(/^respondido às \d\d:\d\d · agora · ainda não entregue à sessão$/)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('1 coisa espera você') // só a F (vencida)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('1 pedido espera você') // só a F (vencida)
   await expect(blocoB('esperando')).toHaveCount(0)
   await expect(blocoB('andando')).toHaveCount(1)
   await expect(blocoB('andando')).toHaveAttribute('data-selo', 'fazendo')
@@ -474,7 +474,7 @@ test('Frente fixa: relato pela frente errada é recusado; pedido da mestra apare
 
   await page.goto('/#/frentes/sessoes')
   const colEsp = page.getByTestId('mv-coluna-esperando')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('3 coisas esperam você') // F vencida + os dois da frente A
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('3 pedidos esperam você') // F vencida + os dois da frente A
   const blocoA = colEsp.getByTestId('mv-bloco').filter({ hasText: 'Sessão falsa A' })
   await expect(blocoA).toHaveCount(1)
   await expect(blocoA.locator('.mv-numero')).toHaveText('2')

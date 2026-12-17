@@ -165,8 +165,9 @@ export function MestraSessoes() {
   const cor = (frente: string) => corDaFrente(frente, dados.frentes);
   const quadro = colunasDoQuadro(dados.painel);
 
+  // L12 (S1): uma unidade só. O título conta pedidos; o resumo diz em quantas frentes e não repete "esperando"
   const titulo =
-    esperando.length === 0 ? 'Nada espera você' : esperando.length === 1 ? '1 coisa espera você' : `${esperando.length} coisas esperam você`;
+    esperando.length === 0 ? 'Nada espera você' : esperando.length === 1 ? '1 pedido espera você' : `${esperando.length} pedidos esperam você`;
   const concluidos = concluidosDoQuadro(dados.painel, dados.pedidos);
   const meus = pedidosDoQuadro(dados.pedidos);
   // "2 esperando você · 3 andando · 1 aguardando terceiros · 1 parada · 9 concluídos hoje"
@@ -178,7 +179,10 @@ export function MestraSessoes() {
     concluido: concluidos.length,
   };
   const frase: Record<Coluna, (n: number) => string> = {
-    esperando: (n) => `${n} esperando você`,
+    esperando: () => {
+      const f = new Set(quadro.esperando.map((b) => b.sessao.frente)).size;
+      return `em ${f} ${f === 1 ? 'frente' : 'frentes'}`;
+    },
     andando: (n) => `${n} andando`,
     aguardando: (n) => `${n} aguardando terceiros`,
     parado: (n) => `${n} ${n === 1 ? 'parada' : 'paradas'}`,
@@ -222,7 +226,13 @@ export function MestraSessoes() {
             </button>
           ))}
         </nav>
-        {vista !== 'quadro' && <Legenda linha={vista === 'linha'} />}
+        {/* L12 (S5): a legenda se aprende uma vez: fica atrás do "?" */}
+        {vista !== 'quadro' && (
+          <details className="mv-legenda-dica">
+            <summary aria-label="Legenda" title="Legenda">?</summary>
+            <Legenda linha={vista === 'linha'} />
+          </details>
+        )}
       </div>
 
       {vista === 'quadro' && (
@@ -601,7 +611,8 @@ function Mapa({ dados, onAbrir }: { dados: Mestra; onAbrir: (frente: string) => 
   const estreito = W > 0 && W < 560;
   const H = estreito ? Math.max(440, Math.round(W * 1.2)) : Math.min(600, Math.max(440, Math.round(W * 0.6)));
   const R = estreito ? 19 : 24;
-  const pos = layoutMapa(nos.length, W || 800, H, estreito ? { x: 54, y: 62 } : { x: 96, y: 70 });
+  // L12 (S3): no celular, mais folga embaixo/em cima para o rótulo do nó não sair do quadro
+  const pos = layoutMapa(nos.length, W || 800, H, estreito ? { x: 58, y: 92 } : { x: 96, y: 70 });
   const total = dados.painel.esperando.length;
 
   return (
@@ -691,21 +702,37 @@ function Linha({ dados, cor, onAbrir }: { dados: Mestra; cor: (f: string) => str
     [dados],
   );
   const estreito = W > 0 && W < 560;
+  // L12 (S4): no celular, 6 h em volta do agora (4 antes, 2 depois), andando de 3 em 3 h com ‹ ›
+  const [desloc, setDesloc] = useState(0);
+  const janela = estreito
+    ? (() => {
+        const ini = Math.max(l.de, Math.min(l.ate - 6 * 3600_000, l.agora - 4 * 3600_000 + desloc * 3 * 3600_000));
+        return { de: ini, ate: Math.min(l.ate, ini + 6 * 3600_000) };
+      })()
+    : { de: l.de, ate: l.ate };
   const rotW = estreito ? 0 : 200;
   const linhaH = estreito ? 52 : 40;
   const topo = 30;
   const x = scaleTime()
-    .domain([new Date(l.de), new Date(l.ate)])
+    .domain([new Date(janela.de), new Date(janela.ate)])
     .range([rotW + 8, Math.max(rotW + 60, (W || 800) - 14)]);
-  const horas = (l.ate - l.de) / 3600_000;
+  const horas = (janela.ate - janela.de) / 3600_000;
   const passo = estreito ? (horas > 8 ? 4 : 2) : horas > 14 ? 2 : 1;
   const marcas: number[] = [];
-  for (let t = l.de; t <= l.ate; t += passo * 3600_000) marcas.push(t);
+  for (let t = janela.de; t <= janela.ate; t += passo * 3600_000) marcas.push(t);
   const H = topo + l.faixas.length * linhaH + 10;
-  const agoraDentro = l.agora >= l.de && l.agora <= l.ate;
+  const agoraDentro = l.agora >= janela.de && l.agora <= janela.ate;
+  const podeVoltar = estreito && janela.de > l.de;
+  const podeIr = estreito && janela.ate < l.ate;
 
   return (
     <div className="mv-linha" ref={caixa} data-testid="mv-linha">
+      {(podeVoltar || podeIr) && (
+        <div className="rola-setas">
+          <button type="button" className="rola-seta" disabled={!podeVoltar} onClick={() => setDesloc((d) => d - 1)} aria-label="Horas antes">‹</button>
+          <button type="button" className="rola-seta" disabled={!podeIr} onClick={() => setDesloc((d) => d + 1)} aria-label="Horas depois">›</button>
+        </div>
+      )}
       {l.faixas.length === 0 ? (
         <p className="mv-vazio">Nenhuma sessão hoje</p>
       ) : (
