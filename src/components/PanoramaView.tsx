@@ -4,12 +4,16 @@ import { CabecalhoPagina } from './CabecalhoPagina';
 import { QuadroTarefas } from './QuadroTarefas';
 import { RolaX } from './RolaX';
 import { Alternancia } from './Abas';
+import { ProjectsView } from './ProjectsView';
 
 interface Props {
   notes: Note[];
   onOpen: (id: string) => void;
   onIndex: (i: any) => void;
+  /** L8: #/projetos abre o Panorama já na vista Lista */
+  vistaInicial?: Vista;
 }
+type Vista = 'quadro' | 'lista' | 'tarefas' | 'ano';
 
 // Situação do projeto, para o filtro do quadro de tarefas
 const SITUACAO: [string, string, string[] | null][] = [
@@ -79,16 +83,17 @@ function ultimoDia(n: Note) {
   return n.historia?.find((e) => e.tipo === 'commit')?.data || n.historia?.[0]?.data || '';
 }
 
-export function PanoramaView({ notes, onOpen, onIndex }: Props) {
+export function PanoramaView({ notes, onOpen, onIndex, vistaInicial }: Props) {
   const projetos = useMemo(() => notes.filter((n) => n.type === 'projeto'), [notes]);
-  const [visao, setVisao] = useState<'quadro' | 'tarefas' | 'ano'>('quadro');
+  const [visao, setVisao] = useState<Vista>(vistaInicial || 'quadro');
 
   return (
     <div className="pad-scroll">
       <CabecalhoPagina eyebrow="Panorama" titulo="Onde cada projeto está" resumo={`${projetos.length} projetos, e quando cada um andou.`}>
-        <Alternancia<'quadro' | 'tarefas' | 'ano'> opcoes={[['quadro', 'Quadro'], ['tarefas', 'Tarefas'], ['ano', 'Linha do ano']]} ativa={visao} onTrocar={setVisao} rotulo="Vista do panorama" />
+        <Alternancia<Vista> opcoes={[['quadro', 'Quadro'], ['lista', 'Lista'], ['tarefas', 'Tarefas'], ['ano', 'Linha do ano']]} ativa={visao} onTrocar={setVisao} rotulo="Vista do panorama" />
       </CabecalhoPagina>
       {visao === 'quadro' && <Quadro projetos={projetos} onOpen={onOpen} />}
+      {visao === 'lista' && <ProjectsView notes={notes} onOpen={onOpen} embutido />}
       {visao === 'tarefas' && <Tarefas projetos={projetos} onOpen={onOpen} onIndex={onIndex} />}
       {visao === 'ano' && <LinhaDoAno projetos={projetos} onOpen={onOpen} />}
     </div>

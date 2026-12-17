@@ -6,6 +6,8 @@ import { MaisN } from './MaisN';
 interface Props {
   notes: Note[];
   onOpen: (id: string) => void;
+  /** L8: a lista por status é a vista "Lista" do Panorama (sem página nem cabeçalho próprios) */
+  embutido?: boolean;
 }
 
 // Os 7 status do vault (ciclo de vida) — o mesmo vocabulário que a régua
@@ -21,7 +23,7 @@ export const STATUS_META: Record<string, { label: string; cls: string }> = {
   arquivado: { label: 'arquivado', cls: 'st-none' },
 };
 
-export function ProjectsView({ notes, onOpen }: Props) {
+export function ProjectsView({ notes, onOpen, embutido }: Props) {
   const groups = useMemo(() => {
     const projs = notes.filter((n) => n.type === 'projeto');
     const map = new Map<string, Note[]>();
@@ -50,13 +52,8 @@ export function ProjectsView({ notes, onOpen }: Props) {
   const [abertos, setAbertos] = useState<Record<string, number>>({ 'em-producao': 8 });
   const alternar = (s: string, n: number) => setAbertos((a) => ({ ...a, [s]: n }));
 
-  return (
-    <div className="pad-scroll pagina-painel">
-      <CabecalhoPagina
-        eyebrow="Projetos"
-        titulo="O que está no radar"
-        resumo={`${prod} em produção · ${vivos} ativos ou aguardando · ${total} no total`}
-      />
+  const grupos = (
+    <>
 
       {groups.map((g) => {
         const meta = STATUS_META[g.status] || { label: g.status || 'sem status', cls: 'st-none' };
@@ -89,6 +86,17 @@ export function ProjectsView({ notes, onOpen }: Props) {
           </section>
         );
       })}
+    </>
+  );
+  if (embutido) return <div className="pano-lista">{grupos}</div>;
+  return (
+    <div className="pad-scroll pagina-painel">
+      <CabecalhoPagina
+        eyebrow="Projetos"
+        titulo="O que está no radar"
+        resumo={`${prod} em produção · ${vivos} ativos ou aguardando · ${total} no total`}
+      />
+      {grupos}
     </div>
   );
 }

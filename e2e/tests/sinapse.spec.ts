@@ -25,8 +25,10 @@ test('carrega e navega todas as views sem erro de runtime (+ screenshots)', asyn
   await expect(page.locator('a[href="#/area/projetos"]')).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/1-roadmap.png`, fullPage: true })
 
-  await page.locator('a[href="#/projetos"]').click()
-  await expect(page.locator('.main')).toBeVisible()
+  // L8: Projetos é a vista "Lista" do Panorama
+  await page.locator('a[href="#/panorama"]').click()
+  await page.getByRole('button', { name: 'Lista', exact: true }).click()
+  await expect(page.locator('.pano-lista .pgroup').first()).toBeVisible()
   await page.screenshot({ path: `${SHOTS}/2-projetos.png`, fullPage: true })
 
   await page.locator('a[href="#/arvore"]').click()

@@ -14,7 +14,6 @@ import { ProjetoView } from './components/ProjetoView';
 import { PanoramaView } from './components/PanoramaView';
 import { SearchView } from './components/SearchView';
 import { RoadmapView } from './components/RoadmapView';
-import { ProjectsView } from './components/ProjectsView';
 import { FrentesView } from './components/FrentesView';
 import { TreeView } from './components/TreeView';
 import { AreaView } from './components/AreaView';
@@ -107,13 +106,12 @@ const GRUPOS_MENU: { rotulo: string; itens: { href: string; rotulo: string; icon
       { href: '#/frentes', rotulo: 'Frentes', icone: 'frentes', rotas: ['frentes'] },
       { href: '#/agenda', rotulo: 'Agenda', icone: 'agenda', rotas: ['agenda'] },
       { href: '#/planejamento', rotulo: 'Planejamento', icone: 'planejamento', rotas: ['planejamento'] },
-      { href: '#/panorama', rotulo: 'Panorama', icone: 'panorama', rotas: ['panorama'] },
+      { href: '#/panorama', rotulo: 'Panorama', icone: 'panorama', rotas: ['panorama', 'projetos'] },
     ],
   },
   {
     rotulo: 'Trabalho',
     itens: [
-      { href: '#/projetos', rotulo: 'Projetos', icone: 'projetos', rotas: ['projetos'] },
       { href: '#/clientes', rotulo: 'Clientes', icone: 'clientes', rotas: ['clientes'] },
     ],
   },
@@ -333,7 +331,8 @@ export default function App() {
   } else if (route.type === 'frentes') {
     main = <FrentesView notes={notes} compromissos={compromissos} onOpen={(id) => go('/note/' + encodeURIComponent(id))} onIndex={applyIndex} />;
   } else if (route.type === 'projetos') {
-    main = <ProjectsView notes={notes} onOpen={(id) => go('/note/' + encodeURIComponent(id))} />;
+    // L8: Projetos virou a vista "Lista" do Panorama (o link antigo continua abrindo)
+    main = <PanoramaView key="lista" notes={notes} vistaInicial="lista" onOpen={(id) => go('/note/' + encodeURIComponent(id))} onIndex={applyIndex} />;
   } else if (route.type === 'clientes') {
     main = <ClientesView notes={notes} financeiro={financeiro} onOpen={(id) => go('/note/' + encodeURIComponent(id))} />;
   } else if (route.type === 'panorama') {
