@@ -2014,3 +2014,29 @@ button.nav-item { border: none; background: transparent; font: inherit; text-ali
   .alternancia button, .mt-abas .proj-tab, .abas-mais > summary, .abas-mais-lista button { min-height: 44px; }
   .abas-mais-lista { left: auto; right: 0; }
 }
+
+/* L7 (UI/UX 16/12/2026): listas longas mostram os primeiros e "mais N" (MaisN.tsx); nada de centenas de cartões
+   renderizados de uma vez. Roadmap em largura de leitura, com os marcos dominados recolhidos. */
+.mais-n {
+  min-height: 32px; padding: 0 var(--e-3); margin-top: var(--e-3); border-radius: var(--r-2); cursor: pointer;
+  background: transparent; border: 1px dashed var(--line); color: var(--soft); font: inherit; font-size: var(--t-meta);
+}
+.mais-n:hover { color: var(--accent); border-color: var(--accent-dim); }
+.mais-n:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.pad-scroll.pagina-leitura { padding-left: max(var(--pad-pagina), calc((100% - var(--w-leitura)) / 2)); padding-right: max(var(--pad-pagina), calc((100% - var(--w-leitura)) / 2)); }
+.track-dominados { margin: 0 0 var(--e-3); }
+.pgroup-alternar { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--e-3); min-height: 36px; cursor: pointer; border-radius: var(--r-2); padding-right: var(--e-2); }
+.pgroup-alternar:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pgroup-seta { color: var(--faint); font-size: var(--t-meta); }
+.pgroup { margin-bottom: var(--e-4); }
+.pgroup .cards { margin-top: var(--e-3); }
+/* Frentes: linha de 40 px, alinhada com os cartões de cima (sem o recuo de -16 px) */
+.fr-linha { min-height: 40px; margin: 0; padding: var(--e-2) var(--e-3); }
+.fr-linha-nome { min-height: 32px; }
+.fr-lista { margin-bottom: var(--e-6); }
+@media (max-width: 720px) {
+  .fr-linha { grid-template-columns: 1fr auto; gap: 2px var(--e-3); }
+  .fr-linha-meta { grid-column: 1; grid-row: 2; font-size: var(--t-meta); }
+  .fr-linha .fr-acao { grid-column: 2; grid-row: 1 / span 2; opacity: 1; min-height: 44px; }
+  .fr-linha-extra { grid-column: 1 / -1; margin-top: 4px; }
+}

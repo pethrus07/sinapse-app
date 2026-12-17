@@ -245,6 +245,7 @@ test('o que prometi: só o do Pedro, por frente, 2 à vista, citação e feito l
   await expect(itens.nth(2)).toContainText('PROMESSA-SEM-PRAZO')
 
   // linha de lista (Sob demanda), casada pelo nome da pasta
+  await abrirListas(page) // L7: as listas mostram 5 e "mais N"
   await expect(page.locator('.fr-linha', { hasText: 'Renatinho Motores' }).getByTestId('promessa'))
     .toContainText('PROMESSA-RETIFICA subir a versão nova · até hoje')
 
@@ -302,6 +303,7 @@ test('a 4ª vaga pergunta qual sai, e a troca escreve no vault e reindexa', asyn
   await expect(page.getByTestId('vaga')).toHaveCount(3)
 
   // com as 3 ocupadas, pôr uma da fila na vaga não escreve nada: pergunta qual sai
+  await abrirListas(page) // L7: as listas mostram 5 e "mais N"
   await page.locator('.fr-linha', { hasText: 'Sinapse App' }).getByRole('button', { name: 'Pôr na vaga' }).click()
   await expect(page.getByTestId('entrando')).toContainText('Qual sai?')
   await expect(page.getByTestId('entrando')).toBeInViewport() // a pergunta vem até o olho
@@ -354,3 +356,8 @@ test('o servidor recusa a 4ª vaga sem dizer qual sai; 4 marcadas à mão viram 
 
   expect(erros, erros.join('\n')).toEqual([])
 })
+
+/** Abre o "mais N" de todas as listas de Frentes (UI/UX L7). */
+async function abrirListas(page: import('@playwright/test').Page) {
+  for (const b of await page.locator('.fr-lista .mais-n[aria-expanded="false"]').all()) await b.click()
+}

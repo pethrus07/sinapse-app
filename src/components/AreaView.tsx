@@ -3,6 +3,7 @@ import type { Note } from '../types';
 import { areaLabel, colorForArea } from '../lib/colors';
 import { STATUS_META, STATUS_ORDER } from './ProjectsView';
 import { CabecalhoPagina } from './CabecalhoPagina';
+import { MaisN } from './MaisN';
 
 interface Props {
   area: string;
@@ -32,8 +33,12 @@ const dataCurta = (d?: string) => {
 
 // Página de uma área: notas separadas por estado (o que está andando primeiro), cada cartão com um
 // trecho da nota, o estado e as conexões. Os filtros no topo deixam ver um estado só.
+const LIMITE_AREA = 12;
+
 export function AreaView({ area, notes, onOpen }: Props) {
   const [filtro, setFiltro] = useState<string | null>(null);
+  // L7: 12 cartões por status à vista, o resto em "mais N" (a área maior tem centenas de notas)
+  const [mostrar, setMostrar] = useState<Record<string, number>>({});
   const cor = colorForArea(area);
 
   const grupos = useMemo(() => {
@@ -83,7 +88,7 @@ export function AreaView({ area, notes, onOpen }: Props) {
                 </h2>
               )}
               <div className="area-cards">
-                {g.notas.map((n) => {
+                {g.notas.slice(0, mostrar[g.status] || LIMITE_AREA).map((n) => {
                   const t = trecho(n.body || '');
                   const meta = STATUS_META[n.status || ''];
                   return (
@@ -102,6 +107,12 @@ export function AreaView({ area, notes, onOpen }: Props) {
                   );
                 })}
               </div>
+              <MaisN
+                restantes={g.notas.length - (mostrar[g.status] || LIMITE_AREA)}
+                aberto={(mostrar[g.status] || 0) >= g.notas.length && g.notas.length > LIMITE_AREA}
+                onAlternar={() => setMostrar((m) => ({ ...m, [g.status]: (m[g.status] || 0) >= g.notas.length ? LIMITE_AREA : g.notas.length }))}
+                rotulo={g.notas.length - (mostrar[g.status] || LIMITE_AREA) === 1 ? 'nota' : 'notas'}
+              />
             </section>
           ))}
       </div>

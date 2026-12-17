@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { Note } from '../types';
 import { CabecalhoPagina } from './CabecalhoPagina';
 
@@ -19,6 +19,8 @@ const CYCLE = ['a-fazer', 'estudando', 'revisar', 'dominado'];
 const nextProg = (st: string) => CYCLE[(CYCLE.indexOf(st) + 1) % CYCLE.length];
 
 export function RoadmapView({ notes, onOpen, onProgress }: Props) {
+  // L7: os marcos dominados de cada trilha ficam recolhidos ("✓ N dominados"); à vista, o que falta
+  const [abertas, setAbertas] = useState<Record<string, boolean>>({});
   const tracks = useMemo(() => {
     const map = new Map<string, Note[]>();
     for (const n of notes) {
@@ -46,7 +48,7 @@ export function RoadmapView({ notes, onOpen, onProgress }: Props) {
   const nextNote = nextTrack ? notes.find((n) => n.id === nextTrack.currentId) : undefined;
 
   return (
-    <div className="pad-scroll pagina-painel">
+    <div className="pad-scroll pagina-leitura">
       <CabecalhoPagina
         eyebrow="Roadmap"
         titulo="Sua trilha de conhecimento"
@@ -66,7 +68,10 @@ export function RoadmapView({ notes, onOpen, onProgress }: Props) {
         </div>
       )}
 
-      {tracks.map((t) => (
+      {tracks.map((t) => {
+        const dominados = t.items.filter((n) => n.progresso === 'dominado').length;
+        const verDominados = abertas[t.name] || dominados === 0;
+        return (
         <section className="track" key={t.name}>
           <div className="track-head">
             <h3>{t.name}</h3>
@@ -77,9 +82,16 @@ export function RoadmapView({ notes, onOpen, onProgress }: Props) {
               <span className="track-count">{t.done}/{t.total}</span>
             </div>
           </div>
+          {dominados > 0 && (
+            <button type="button" className="mais-n track-dominados" aria-expanded={verDominados}
+              onClick={() => setAbertas((a) => ({ ...a, [t.name]: !a[t.name] }))}>
+              {verDominados ? 'Esconder os dominados' : `✓ ${dominados} ${dominados === 1 ? 'dominado' : 'dominados'}`}
+            </button>
+          )}
           <div className="spine">
             {t.items.map((n, i) => {
               const st = (n.progresso && STATUS[n.progresso] ? n.progresso : 'a-fazer') as string;
+              if (st === 'dominado' && !verDominados) return null;
               const isCurrent = n.id === t.currentId;
               return (
                 <div key={n.id} className={'milestone ms-' + st + (isCurrent ? ' current' : '')}>
@@ -102,7 +114,8 @@ export function RoadmapView({ notes, onOpen, onProgress }: Props) {
             })}
           </div>
         </section>
-      ))}
+        );
+      })}
 
       {!tracks.length && (
         <p className="muted">Nenhuma trilha ainda. Adicione `trilha:`, `ordem:` e `progresso:` no frontmatter das notas de estudo.</p>

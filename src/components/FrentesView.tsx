@@ -17,6 +17,7 @@ import {
   type Frente,
 } from '../lib/frentes';
 import { AbasPagina } from './Abas';
+import { MaisN } from './MaisN';
 
 interface Props {
   notes: Note[];
@@ -224,7 +225,7 @@ function FrentesVagas({ notes, compromissos, onOpen, onIndex, abas }: Props & { 
           </div>
         </section>
 
-        <Lista titulo="Esperando alguém" itens={g.esperando} onOpen={onOpen} onVaga={porNaVaga} ocupado={ocupado}
+        <Lista titulo="Esperando alguém" limite={5} itens={g.esperando} onOpen={onOpen} onVaga={porNaVaga} ocupado={ocupado}
           extra={promessas}
           meta={(f) => (
             <>
@@ -233,9 +234,9 @@ function FrentesVagas({ notes, compromissos, onOpen, onIndex, abas }: Props & { 
             </>
           )}
         />
-        <Lista titulo="Sob demanda" itens={g.demanda} onOpen={onOpen} onVaga={porNaVaga} ocupado={ocupado}
+        <Lista titulo="Sob demanda" limite={5} itens={g.demanda} onOpen={onOpen} onVaga={porNaVaga} ocupado={ocupado}
           extra={promessas} meta={(f) => <>mexeu {fmtDias(f.dias)}</>} />
-        <Lista titulo="Na fila" itens={g.fila} onOpen={onOpen} onVaga={porNaVaga} ocupado={ocupado}
+        <Lista titulo="Na fila" limite={5} itens={g.fila} onOpen={onOpen} onVaga={porNaVaga} ocupado={ocupado}
           extra={promessas} meta={(f) => <>mexeu {fmtDias(f.dias)}</>} />
 
         {maisPartes.length > 0 && (
@@ -345,8 +346,10 @@ function Cutucar({ ymd }: { ymd: string }) {
   );
 }
 
-function Lista({ titulo, itens, meta, extra, onOpen, onVaga, ocupado }: {
+function Lista({ titulo, itens, meta, extra, onOpen, onVaga, ocupado, limite }: {
   titulo?: string;
+  /** L7: quantas linhas à vista; o resto em "mais N" */
+  limite?: number;
   itens: Frente[];
   meta: (f: Frente) => ReactNode;
   extra?: (f: Frente) => ReactNode;
@@ -354,7 +357,9 @@ function Lista({ titulo, itens, meta, extra, onOpen, onVaga, ocupado }: {
   onVaga: (f: Frente) => void;
   ocupado: boolean;
 }) {
+  const [todas, setTodas] = useState(false);
   if (!itens.length) return null;
+  const vistos = limite && !todas ? itens.slice(0, limite) : itens;
   return (
     <section className="fr-lista" aria-label={titulo}>
       {titulo && (
@@ -363,7 +368,7 @@ function Lista({ titulo, itens, meta, extra, onOpen, onVaga, ocupado }: {
         </h2>
       )}
       <ul>
-        {itens.map((f) => (
+        {vistos.map((f) => (
           <li key={f.note.id} className="fr-linha">
             <button className="fr-linha-nome" onClick={() => onOpen(f.note.id)} title={f.note.title}>
               {f.nome}
@@ -376,6 +381,7 @@ function Lista({ titulo, itens, meta, extra, onOpen, onVaga, ocupado }: {
           </li>
         ))}
       </ul>
+      {limite != null && <MaisN restantes={itens.length - limite} aberto={todas && itens.length > limite} onAlternar={() => setTodas((v) => !v)} />}
     </section>
   );
 }

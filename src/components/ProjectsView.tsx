@@ -1,6 +1,7 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { Note } from '../types';
 import { CabecalhoPagina } from './CabecalhoPagina';
+import { MaisN } from './MaisN';
 
 interface Props {
   notes: Note[];
@@ -44,6 +45,11 @@ export function ProjectsView({ notes, onOpen }: Props) {
     .filter((g) => g.status === 'ativo' || g.status === 'aguardando')
     .reduce((s, g) => s + g.items.length, 0);
 
+  // L7: só "em produção" abre de cara; os outros status mostram a contagem e abrem com um clique. Até 8 cartões
+  // por status à vista, o resto em "mais N".
+  const [abertos, setAbertos] = useState<Record<string, number>>({ 'em-producao': 8 });
+  const alternar = (s: string, n: number) => setAbertos((a) => ({ ...a, [s]: n }));
+
   return (
     <div className="pad-scroll pagina-painel">
       <CabecalhoPagina
@@ -54,24 +60,32 @@ export function ProjectsView({ notes, onOpen }: Props) {
 
       {groups.map((g) => {
         const meta = STATUS_META[g.status] || { label: g.status || 'sem status', cls: 'st-none' };
+        const limite = abertos[g.status] || 0;
         return (
           <section className="pgroup" key={g.status || 'none'}>
-            <div className="pgroup-head">
+            <button type="button" className="pgroup-head pgroup-alternar" aria-expanded={limite > 0}
+              onClick={() => alternar(g.status, limite > 0 ? 0 : 8)}>
               <span className={'st-pill ' + meta.cls}>{meta.label}</span>
               <span className="muted small">{g.items.length}</span>
-            </div>
-            <div className="cards">
-              {g.items.map((n) => (
+              <span className="pgroup-seta" aria-hidden="true">{limite > 0 ? '▾' : '▸'}</span>
+            </button>
+            {limite > 0 && <div className="cards">
+              {g.items.slice(0, limite).map((n) => (
                 <button key={n.id} className="card proj-card" onClick={() => onOpen(n.id)}>
                   <div className="card-title">{n.title}</div>
                   {n.cliente && <div className="card-sub">{n.cliente}</div>}
-                  <div className="proj-meta">
-                    {n.stack && <span className="mini-chip">{n.stack}</span>}
-                    <span className="mini-chip ghost">{n.degree} conexões</span>
-                  </div>
+                  {n.stack && (
+                    <div className="proj-meta">
+                      <span className="mini-chip">{n.stack}</span>
+                    </div>
+                  )}
                 </button>
               ))}
-            </div>
+            </div>}
+            {limite > 0 && (
+              <MaisN restantes={g.items.length - limite} aberto={limite >= g.items.length && g.items.length > 8}
+                onAlternar={() => alternar(g.status, limite >= g.items.length ? 8 : g.items.length)} />
+            )}
           </section>
         );
       })}
