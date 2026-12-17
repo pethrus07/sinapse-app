@@ -338,6 +338,8 @@ export function AionAtivo({ aion, financeiro, codigo, onVoltar }: PaginaAion & {
 
 /* ------------------------------------------------------------ Porquês (a lista completa) */
 
+const LIMITE_PQ = 8;
+
 export function AionPorques({ aion, financeiro }: PaginaAion) {
   const { todos, onEstudar, tituloBloco } = usePorques();
   const meus = useMemo(() => new Set(posicoesAion(financeiro.lancamentos).map((p) => p.ticker).filter(Boolean)), [financeiro.lancamentos]);
@@ -345,20 +347,28 @@ export function AionPorques({ aion, financeiro }: PaginaAion) {
   const [filtro, setFiltro] = useState<'todos' | 'juros' | 'meus' | 'observacao'>('todos');
   const passa = (p: Porque) => filtro === 'todos' || (filtro === 'juros' ? p.alvos.some((a) => ['selic', 'cdi', 'ipca', 'focus', 'dolar'].includes(a)) : filtro === 'meus' ? p.alvos.some((a) => meus.has(a)) : p.alvos.some((a) => obs.has(a)));
   const lista = todos.filter(passa);
+  // L10: no máximo LIMITE_PQ itens por vez; o resto em "mostrar mais" (lista longa pesa no DOM e na leitura)
+  const [limite, setLimite] = useState(LIMITE_PQ);
   const FILTROS = [['todos', 'Todos'], ['juros', 'Juros e inflação'], ['meus', 'Seus ativos'], ['observacao', 'Observação']] as const;
   return (
     <div className="fg">
       <Cartao id="porques" className="largo" titulo="Os porquês ligados hoje"
-        leitura={todos.length ? <>{todos.length} explicações com fonte e data. Cada uma diz se é causa conhecida, fato, opinião de alguém, estimativa ou hipótese; o que não tem explicação aparece como "sem notícia".</> : 'Nenhum porquê ainda: o cache de mercado está vazio (rode a coleta).'}
+        leitura={todos.length ? <>{todos.length} explicações com fonte e data.</> : 'Nenhum porquê ainda: o cache de mercado está vazio (rode a coleta).'}
         mais={<>
+          <p className="fg-explica">Cada uma diz se é causa conhecida, fato, opinião de alguém, estimativa ou hipótese; o que não tem explicação aparece como "sem notícia". A fonte e o bloco de estudo de cada uma ficam no "Fonte" do item.</p>
           <p className="fg-explica">Fontes de porquê (a camada que o Aion consulta; uma fonte nova entra aqui sem mudar as telas):</p>
           <ul className="ai-fontes">{FONTES_PORQUE.map((f) => <li key={f.id} data-fonte={f.id}><b>{f.nome}</b> <span className={'ai-tag ' + (f.ligada ? 'fato' : 'sem-noticia')}>{f.ligada ? (f.tempoReal ? 'tempo real' : 'histórico') : 'não ligada'}</span><span className="fg-explica">{f.explica}</span></li>)}</ul>
         </>}>
         <div className="mt-meses ai-filtros" role="group" aria-label="Filtrar porquês">
-          {FILTROS.map(([k, r]) => <button key={k} className={'mt-mes' + (filtro === k ? ' on' : '')} aria-pressed={filtro === k} onClick={() => setFiltro(k)}>{r}</button>)}
+          {FILTROS.map(([k, r]) => <button key={k} className={'mt-mes' + (filtro === k ? ' on' : '')} aria-pressed={filtro === k} onClick={() => { setFiltro(k); setLimite(LIMITE_PQ); }}>{r}</button>)}
         </div>
-        {lista.length ? <div className="ai-lista-pq">{lista.map((p) => <ItemPorque key={p.id} p={p} onEstudar={onEstudar} tituloBloco={tituloBloco} />)}</div>
+        {lista.length ? <div className="ai-lista-pq">{lista.slice(0, limite).map((p) => <ItemPorque key={p.id} p={p} onEstudar={onEstudar} tituloBloco={tituloBloco} compacto />)}</div>
           : <p className="fg-explica">Nada neste filtro.{filtro === 'observacao' && !obs.size ? ' A lista de observação está vazia.' : ''}</p>}
+        {lista.length > limite && (
+          <button type="button" className="ai-pq-mais-itens" onClick={() => setLimite(limite + LIMITE_PQ)}>
+            Mostrar mais {Math.min(LIMITE_PQ, lista.length - limite)} <span className="muted">de {lista.length - limite}</span>
+          </button>
+        )}
       </Cartao>
     </div>
   );

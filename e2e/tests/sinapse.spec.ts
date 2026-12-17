@@ -122,7 +122,8 @@ test('grafo no tempo, fluxo da Métis e mapa de clientes', async ({ page }) => {
   // clientes: lê a nota de clientes do vault e desenha canais e clientes
   await page.goto('/#/clientes')
   await expect(page.getByRole('heading', { name: 'De onde vem o trabalho' })).toBeVisible()
-  expect(await page.locator('.cl-canal').count()).toBeGreaterThan(0)
+  // L10: cartão só para canal com receita; os sem receita viram uma linha (o razão do e2e é falso: pode não ter nenhum)
+  expect(await page.locator('.cl-canal, .cl-sem-valor').count()).toBeGreaterThan(0)
   expect(await page.locator('.cl-cli').count()).toBeGreaterThan(0)
   await page.screenshot({ path: `${SHOTS}/13-clientes.png`, fullPage: true })
 

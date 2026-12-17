@@ -2038,3 +2038,37 @@ button.nav-item { border: none; background: transparent; font: inherit; text-ali
   .ml-form .fin-tbtn, .ml-form .fin-check, .ml-form .fin-campo input, .ml-form .fin-campo select { min-height: 44px; }
 }
 
+/* L10 (UI/UX 16/12/2026): Aion › Porquês enxuto (item = selo + título + 1 linha; fonte e "Entender" no "Fonte" do item;
+   8 por vez + "mostrar mais") e Clientes (só canais com receita à vista; no celular, lista no lugar do diagrama). */
+.ai-pq-compacto .ai-pq-txt {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden;
+}
+.ai-pq-compacto:has(.ai-pq-mais[open]) .ai-pq-txt { display: block; -webkit-line-clamp: unset; line-clamp: none; }
+.ai-pq-mais { margin-top: var(--e-1); }
+.ai-pq-mais > summary { min-height: 32px; font-size: var(--t-micro); }
+.ai-pq-mais .ai-pq-fonte { margin: 0 0 var(--e-1); }
+.ai-pq-mais .ai-pq-bloco { min-height: 32px; display: inline-flex; align-items: center; }
+.aion .ai-filtros .mt-mes { min-height: 32px; }
+.ai-pq-mais-itens { margin-top: var(--e-4); }
+.cl-sem-valor { margin: calc(-1 * var(--e-2)) 0 var(--e-4); font-size: var(--t-meta); color: var(--faint); }
+.cl-lista-canais { display: flex; flex-direction: column; gap: var(--e-5); }
+.cl-lista-canal h3 { display: flex; align-items: center; gap: var(--e-2); margin: 0 0 var(--e-2); font-size: var(--t-corpo); }
+.cl-lista-canal h3 i { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.cl-lista-canal ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--e-1); }
+.cl-lista-item {
+  display: grid; grid-template-columns: 1fr auto; gap: 2px var(--e-3); width: 100%; min-height: 44px; align-items: center;
+  padding: var(--e-2) var(--e-3); background: var(--panel); border: none; border-radius: var(--r-2); text-align: left;
+  color: var(--ink); font: inherit; font-size: var(--t-corpo);
+}
+button.cl-lista-item { cursor: pointer; }
+.cl-lista-nome { min-width: 0; overflow-wrap: anywhere; }
+.cl-lista-valor { font-family: var(--mono); font-size: var(--t-meta); color: var(--soft); white-space: nowrap; }
+.cl-lista-proj { grid-column: 1 / -1; font-size: var(--t-meta); color: var(--faint); overflow-wrap: anywhere; }
+.cl-lista-canais .cl-cli.parado .cl-lista-item { color: var(--faint); }
+.cl-lista-mais {
+  margin-top: var(--e-2); min-height: 44px; padding: 0 var(--e-4); border-radius: var(--r-2); border: 1px solid var(--line);
+  background: var(--panel2); color: var(--ink); font: inherit; font-size: var(--t-meta); cursor: pointer;
+}
+@media (max-width: 720px) {
+  .aion .ai-pq-mais > summary, .aion .ai-pq-mais .ai-pq-bloco, .ai-pq-mais-itens, .aion .ai-filtros .mt-mes { min-height: 44px; }
+}

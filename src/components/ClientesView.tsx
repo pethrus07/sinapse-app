@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { Financeiro, Note } from '../types';
 import { CabecalhoPagina } from './CabecalhoPagina';
 import { brl } from '../lib/financeiro';
@@ -24,6 +24,7 @@ const COR_CANAL: Record<string, string> = {
   'a-confirmar': '#5d6678',
 };
 const corCanal = (id: string) => COR_CANAL[id] || '#9A8CF0';
+const rotuloProj = (t: string) => (t.length > MAX_PROJ ? t.slice(0, MAX_PROJ - 1).trimEnd() + '…' : t);
 const parado = (e?: string) => ['concluido', 'encerrado', 'parado'].includes(e || '');
 
 // Lê o bloco ```clientes da nota 04-NEGOCIO/clientes.md (vem no corpo da nota, sem passo de índice)
@@ -40,11 +41,27 @@ function lerClientes(notes: Note[]): { canais: Canal[]; clientes: Cliente[]; err
   }
 }
 
+/** largura de celular (L10, C3): o diagrama vira lista aninhada; escuta só a troca de faixa, sem polling */
+function useEstreito(q = '(max-width: 720px)') {
+  const [sim, setSim] = useState(() => typeof matchMedia !== 'undefined' && matchMedia(q).matches);
+  useEffect(() => {
+    const m = matchMedia(q);
+    const ouvir = () => setSim(m.matches);
+    m.addEventListener('change', ouvir);
+    return () => m.removeEventListener('change', ouvir);
+  }, [q]);
+  return sim;
+}
+const MAX_PROJ = 40; // rótulo do projeto no diagrama: mais que isso corta com reticência (o inteiro no title)
+const MAX_CLI_LISTA = 6; // clientes por canal na lista do celular; o resto em "mais N"
+
 // Mapa de clientes: canal → cliente → projetos, com quem indicou quem. A receita de cada cliente
 // é a soma dos lançamentos de entrada da Métis com os nomes listados em `receita`.
 export function ClientesView({ notes, financeiro, onOpen }: Props) {
   const { canais, clientes, erro } = useMemo(() => lerClientes(notes), [notes]);
   const [sobre, setSobre] = useState<string | null>(null);
+  const estreito = useEstreito();
+  const [abertos, setAbertos] = useState<Set<string>>(() => new Set());
   const titulo = useMemo(() => new Map(notes.map((n) => [n.id, n.title])), [notes]);
 
   // receita recebida e a receber, por cliente
@@ -123,6 +140,10 @@ export function ClientesView({ notes, financeiro, onOpen }: Props) {
 
   const total = clientes.filter((c) => !c.emprego).reduce((s, c) => s + (dinheiro.get(c.id)?.recebido || 0), 0);
   const aConfirmar = clientes.filter((c) => c.canal === 'a-confirmar').length;
+  // C2: à vista só os canais com receita; os sem receita viram uma linha
+  const comValor = porCanal.filter((ca) => ca.recebido > 0);
+  const semValor = porCanal.filter((ca) => !(ca.recebido > 0));
+  const projetosDe = (c: Cliente) => [c.nota, ...(c.projetos || [])].filter((p): p is string => !!p && titulo.has(p));
 
   return (
     <div className="pad-scroll">
@@ -140,7 +161,7 @@ export function ClientesView({ notes, financeiro, onOpen }: Props) {
         />
 
         <div className="cl-canais">
-          {porCanal.map((ca) => (
+          {comValor.map((ca) => (
             <div key={ca.id} className="cl-canal" style={{ borderTopColor: corCanal(ca.id) }} onMouseEnter={() => setSobre(ca.id)} onMouseLeave={() => setSobre(null)}>
               <div className="cl-canal-nome">{ca.nome}</div>
               <div className="cl-canal-valor">{ca.recebido ? brl(ca.recebido) : '—'}</div>
@@ -151,7 +172,45 @@ export function ClientesView({ notes, financeiro, onOpen }: Props) {
             </div>
           ))}
         </div>
+        {semValor.length > 0 && (
+          <p className="cl-sem-valor" title={semValor.map((ca) => `${ca.nome}: ${ca.diretos.length + ca.rede.length} ${ca.diretos.length + ca.rede.length === 1 ? 'cliente' : 'clientes'}`).join(' · ')}>
+            {comValor.length ? 'e mais' : ''} {semValor.length} {semValor.length === 1 ? 'canal' : 'canais'} sem receita: {semValor.map((ca) => ca.nome).join(', ')}
+          </p>
+        )}
 
+        {estreito ? (
+          <section className="cl-lista-canais" aria-label="Canal, cliente e projetos">
+            {porCanal.filter((ca) => ca.diretos.length).map((ca) => {
+              // cada cliente aparece uma vez, no canal dele; quem veio por indicação diz de quem
+              const todos = ca.diretos;
+              const ver = abertos.has(ca.id) ? todos : todos.slice(0, MAX_CLI_LISTA);
+              return (
+                <div key={ca.id} className="cl-lista-canal">
+                  <h3><i style={{ background: corCanal(ca.id) }} aria-hidden /> {ca.nome} <span className="muted">{todos.length}</span></h3>
+                  <ul>
+                    {ver.map((c) => {
+                      const d = dinheiro.get(c.id)!;
+                      const projs = projetosDe(c).filter((p) => p !== c.nota).map((p) => titulo.get(p) || p);
+                      const corpo = <>
+                        <span className="cl-lista-nome">{c.nome}{c.emprego ? ' · emprego' : ''}{c.indicadoPor ? <span className="muted"> · indicado por {clientes.find((x) => x.id === c.indicadoPor)?.nome || c.indicadoPor}</span> : null}</span>
+                        <span className="cl-lista-valor">{d.recebido ? brl(d.recebido) : c.estado || ''}</span>
+                        {projs.length > 0 && <span className="cl-lista-proj">{projs.join(' · ')}</span>}
+                      </>;
+                      return (
+                        <li key={c.id} className={'cl-cli' + (parado(c.estado) ? ' parado' : '')}>
+                          {c.nota ? <button type="button" className="cl-lista-item" onClick={() => onOpen(c.nota!)}>{corpo}</button> : <div className="cl-lista-item">{corpo}</div>}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                  {todos.length > ver.length && (
+                    <button type="button" className="cl-lista-mais" onClick={() => setAbertos(new Set([...abertos, ca.id]))}>mais {todos.length - ver.length}</button>
+                  )}
+                </div>
+              );
+            })}
+          </section>
+        ) : (<>
         <section className="cl-mapa">
           <div className="cl-colunas">
             <span style={{ left: X_CANAL }}>Canal</span>
@@ -222,7 +281,8 @@ export function ClientesView({ notes, financeiro, onOpen }: Props) {
             {linhasProj.map((p, i) => (
               <g key={'p' + i} transform={`translate(${X_PROJ},${p.y})`} className="cl-proj" style={{ opacity: aceso([p.cli]) ? 1 : 0.2 }} onClick={() => onOpen(p.id)}>
                 <circle r={4} fill="#5d6678" />
-                <text x={12} dy="0.35em" className="cl-txt">{(titulo.get(p.id) || p.id).slice(0, 48)}</text>
+                <title>{titulo.get(p.id) || p.id}</title>
+                <text x={12} dy="0.35em" className="cl-txt">{rotuloProj(titulo.get(p.id) || p.id)}</text>
               </g>
             ))}
           </svg>
@@ -236,6 +296,7 @@ export function ClientesView({ notes, financeiro, onOpen }: Props) {
           <span><i className="barra" /> recebido (o que a Métis registra)</span>
           <span className="apagado">cliente parado ou encerrado aparece apagado</span>
         </div>
+        </>)}
       </div>
     </div>
   );
