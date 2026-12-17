@@ -14,11 +14,19 @@ function coletarErros(page: Page): string[] {
   return erros
 }
 
+/** L6: a lista mostra 15 linhas por vez; para achar uma linha no teste, abre tudo */
+async function verTudo(page: Page) {
+  for (let i = 0; i < 20 && (await page.locator('.ml-mais-linhas').count()); i++) await page.locator('.ml-mais-linhas').click()
+}
+
 test('Financeiro: resumo, lista e o aviso de "sem data"', async ({ page }) => {
   const erros = coletarErros(page)
   await page.goto('/#/financeiro/lancamentos')
 
   await expect(page.getByRole('heading', { name: /Entra, sai e o que falta receber/ })).toBeVisible()
+  // L6: os números, a origem e o aviso de sem data ficam em "Mais opções"
+  await expect(page.locator('.fin-kpi').first()).toBeHidden()
+  await page.locator('.ml-mais > summary').click()
   await expect(page.locator('.fin-kpi')).toHaveCount(6) // + reserva
   // o seed tem a Retifica sem vencimento definido -> o aviso tem que aparecer
   await expect(page.locator('.fin-nota:not(.alerta)')).toBeVisible()
@@ -60,16 +68,21 @@ test('Financeiro: lança pela interface, aparece no calendário, liquida e remov
   // auto-limpeza: se uma rodada anterior morreu no meio, o residuo dela nao pode
   // contaminar as contagens desta
   await page.locator('.fin-listahead .proj-tab', { hasText: 'todos' }).click()
+  await verTudo(page)
   for (let i = 0; i < 10; i++) {
     const sujo = page.locator('.fin-tabela tr', { hasText: 'TESTE e2e' })
     if (!(await sujo.count())) break
-    await sujo.first().locator('.fin-mini.del').click()
+    await sujo.first().locator('.ml-linha-mais > summary').click()
+    await sujo.first().locator('.ml-remover').click()
     await expect(sujo).toHaveCount(0, { timeout: 5000 }).catch(() => {})
   }
   await page.locator('.fin-listahead .proj-tab', { hasText: 'abertos' }).click()
+  await verTudo(page)
   const antes = await page.locator('.fin-tabela tr').count()
 
-  // --- lança uma ENTRADA com vencimento
+  // --- lança uma ENTRADA com vencimento (o formulário mora na gaveta "Lançar")
+  await page.locator('.ml-lancar').click()
+  await expect(page.getByRole('dialog', { name: 'Lançar' })).toBeVisible()
   await page.locator('.fin-tbtn.entrada').click()
   await page.locator('.fin-campo', { hasText: 'O que é' }).locator('input').fill(DESC)
   await page.locator('.fin-campo', { hasText: 'Valor' }).locator('input').fill('123,45')
@@ -80,6 +93,10 @@ test('Financeiro: lança pela interface, aparece no calendário, liquida e remov
   await page.locator('input[type="date"]').fill(ymdLocal(venc))
   await page.locator('.fin-campo', { hasText: 'Cliente' }).locator('input').fill('Cliente ' + MARCA)
   await page.locator('.fin-salvar').click()
+  await expect(page.locator('.ml-ok')).toContainText(MARCA)
+  await page.keyboard.press('Escape')
+  await expect(page.locator('.ml-gaveta')).toHaveCount(0)
+  await verTudo(page)
 
   const linha = page.locator('.fin-tabela tr', { hasText: MARCA })
   await expect(linha).toHaveCount(1)
@@ -98,6 +115,7 @@ test('Financeiro: lança pela interface, aparece no calendário, liquida e remov
   await page.locator('a[href="#/financeiro"]').click()
   await page.getByRole('tab', { name: 'Lançamentos' }).click()
   await page.locator('.fin-listahead .proj-tab', { hasText: 'todos' }).click()
+  await verTudo(page)
   await page.locator('.fin-tabela tr', { hasText: MARCA }).locator('.fin-mini.ok').click()
   await expect(page.locator('.fin-tabela tr', { hasText: MARCA }).locator('.fin-tag.st-recebido')).toBeVisible()
 
@@ -109,7 +127,9 @@ test('Financeiro: lança pela interface, aparece no calendário, liquida e remov
   await page.locator('a[href="#/financeiro"]').click()
   await page.getByRole('tab', { name: 'Lançamentos' }).click()
   await page.locator('.fin-listahead .proj-tab', { hasText: 'todos' }).click()
-  await page.locator('.fin-tabela tr', { hasText: MARCA }).locator('.fin-mini.del').click()
+  await verTudo(page)
+  await page.locator('.fin-tabela tr', { hasText: MARCA }).locator('.ml-linha-mais > summary').click()
+  await page.locator('.fin-tabela tr', { hasText: MARCA }).locator('.ml-remover').click()
   await expect(page.locator('.fin-tabela tr', { hasText: MARCA })).toHaveCount(0)
 
   expect(erros, erros.join('\n')).toEqual([])
@@ -118,6 +138,7 @@ test('Financeiro: lança pela interface, aparece no calendário, liquida e remov
 test('Financeiro: recusa lançamento sem descrição ou com valor inválido', async ({ page }) => {
   const erros = coletarErros(page)
   await page.goto('/#/financeiro/lancamentos')
+  await page.locator('.ml-lancar').click()
 
   await page.locator('.fin-salvar').click()
   await expect(page.locator('.fin-erro')).toContainText('Escreve o que é')

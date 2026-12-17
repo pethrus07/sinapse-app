@@ -247,12 +247,7 @@ export function ListaAgrupada({ grupos, onNatureza }: {
                     <span className="muted">{diaMes(l.liquidadoEm || l.vencimento)}</span>
                     <span className="mt-quebra">{l.descricao}{l.viaCartao ? <span className="muted"> · cartão</span> : null}</span>
                     <b>{brl(Number(l.valor))}</b>
-                    <select aria-label={`Natureza de ${l.descricao}`} value={l.natureza || ''} onChange={(e) => onNatureza(l, e.target.value)}>
-                      <option value="">pela categoria{l.pontual ? ' (pontual)' : ''}</option>
-                      <option value="fixo">fixo</option>
-                      <option value="variavel">variável</option>
-                      <option value="pontual">pontual</option>
-                    </select>
+                    <TrocaNatureza l={l} onNatureza={onNatureza} />
                   </li>
                 ))}
               </ul>
@@ -261,6 +256,29 @@ export function ListaAgrupada({ grupos, onNatureza }: {
         </section>
       ))}
     </div>
+  );
+}
+
+/** Natureza de um gasto (L6): texto que vira escolha ao clicar. Antes cada linha tinha um select de 24 px (73 na página). */
+function TrocaNatureza({ l, onNatureza }: { l: Lancamento; onNatureza: (l: Lancamento, valor: string) => void }) {
+  const [editando, setEditando] = useState(false);
+  const atual = l.natureza ? ROTULO_NATUREZA[l.natureza as Natureza]?.toLowerCase() || l.natureza : 'pela categoria';
+  if (!editando) {
+    return (
+      <button type="button" className="mt-natureza" aria-label={`Trocar a natureza de ${l.descricao} (hoje: ${atual})`} onClick={() => setEditando(true)}>
+        {atual}
+      </button>
+    );
+  }
+  return (
+    <select className="mt-natureza-sel" aria-label={`Natureza de ${l.descricao}`} autoFocus value={l.natureza || ''}
+      onChange={(e) => { setEditando(false); onNatureza(l, e.target.value); }} onBlur={() => setEditando(false)}
+      onKeyDown={(e) => { if (e.key === 'Escape') setEditando(false); }}>
+      <option value="">pela categoria{l.pontual ? ' (pontual)' : ''}</option>
+      <option value="fixo">fixo</option>
+      <option value="variavel">variável</option>
+      <option value="pontual">pontual</option>
+    </select>
   );
 }
 

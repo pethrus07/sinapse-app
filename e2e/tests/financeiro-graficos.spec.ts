@@ -150,9 +150,13 @@ test('Gastos: categorias por natureza, mês a mês, o que mudou, a lista; trocar
   const lista = page.locator('[data-grafico="lista"]')
   await expect(lista.locator('[data-grupo="fixo"] .mt-grupo-tit')).toContainText('R$ 540,00')
   await lista.locator('[data-grupo="variavel"] summary', { hasText: 'Transporte' }).click()
+  // L6: a natureza é texto; o clique troca pelo select (antes eram 73 selects na página)
+  await expect(lista.locator('select')).toHaveCount(0)
+  await lista.getByRole('button', { name: /^Trocar a natureza de Gasto falso · transporte/ }).click()
   await lista.locator('select[aria-label^="Natureza de Gasto falso · transporte"]').selectOption('fixo')
   await expect(lista.locator('[data-grupo="fixo"] .mt-grupo-tit')).toContainText('R$ 750,00')
   await lista.locator('[data-grupo="fixo"] summary', { hasText: 'Transporte' }).click()
+  await lista.getByRole('button', { name: /^Trocar a natureza de Gasto falso · transporte/ }).click()
   await lista.locator('select[aria-label^="Natureza de Gasto falso · transporte"]').selectOption('')
   await expect(lista.locator('[data-grupo="fixo"] .mt-grupo-tit')).toContainText('R$ 540,00')
 

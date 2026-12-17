@@ -234,7 +234,7 @@ export function MetisGastos({ financeiro, hoje, foco, onNatureza, onPlano }: Pag
       </Cartao>}
 
       <Cartao id="lista" className="largo" titulo={`Gastos de ${curto(foco)}`}
-        leitura={grupos.length ? <>Agrupados por natureza e categoria. Um gasto que não é da natureza da categoria troca pela lista: vale só para ele.</> : 'Nada neste mês.'}>
+        leitura={grupos.length ? <>Agrupados por natureza e categoria. Para trocar a natureza de um gasto, clique nela (vale só para ele).</> : 'Nada neste mês.'}>
         <ListaAgrupada grupos={grupos} onNatureza={onNatureza} />
       </Cartao>
     </div>

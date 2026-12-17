@@ -10,6 +10,8 @@ const diaMes = (d: string) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '');
 
 /* -------------------------------------------------------- fila a classificar */
 
+const MAX_FILA = 5;
+
 export function FilaClassificar({ ls, categorias, onClassificar }: {
   ls: Lancamento[];
   categorias: string[];
@@ -20,7 +22,9 @@ export function FilaClassificar({ ls, categorias, onClassificar }: {
   const [aberto, setAberto] = useState<string | null>(null);
   const [livre, setLivre] = useState('');
   const [msg, setMsg] = useState('');
-  if (!fila.length) return (
+  const [todos, setTodos] = useState(false); // L6: 5 à vista, o resto em "mais N" (a fila não empurra a lista para baixo)
+  // fila vazia: só o recado do último classificado (sem recado, nada: o bloco vazio era ruído na página)
+  if (!fila.length) return !msg ? null : (
     <section className="fin-bloco mt-fila vazia" aria-label="A classificar">
       <h3>A classificar <span className="muted">0</span></h3>
       <p className="muted small">{msg || 'Nada a classificar: tudo que veio do banco tem categoria.'}</p>
@@ -46,7 +50,7 @@ export function FilaClassificar({ ls, categorias, onClassificar }: {
       <p className="muted small">O que a sincronização não reconheceu. Um toque na categoria resolve; com "lembrar", a regra vai para o arquivo de regras desta máquina (fora do git).</p>
       {msg && <p className="fin-nota" role="status">{msg}</p>}
       <ul className="mt-fila-lista">
-        {fila.map((l) => (
+        {(todos ? fila : fila.slice(0, MAX_FILA)).map((l) => (
           <li key={l.mes + l.id}>
             <button className="mt-fila-item" aria-expanded={aberto === l.id} onClick={() => setAberto(aberto === l.id ? null : l.id)}>
               <span className="muted">{diaMes(l.liquidadoEm || l.vencimento)}</span>
@@ -64,6 +68,7 @@ export function FilaClassificar({ ls, categorias, onClassificar }: {
           </li>
         ))}
       </ul>
+      {!todos && fila.length > MAX_FILA && <button type="button" className="ml-mais-linhas mt-fila-mais" onClick={() => setTodos(true)}>Mostrar mais {fila.length - MAX_FILA}</button>}
     </section>
   );
 }
