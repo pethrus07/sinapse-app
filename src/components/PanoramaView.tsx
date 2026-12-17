@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { Note } from '../types';
+import { CabecalhoPagina } from './CabecalhoPagina';
 import { QuadroTarefas } from './QuadroTarefas';
 
 interface Props {
@@ -82,18 +83,13 @@ export function PanoramaView({ notes, onOpen, onIndex }: Props) {
 
   return (
     <div className="pad-scroll">
-      <div className="rm-hero">
-        <div>
-          <div className="eyebrow-mono">Panorama</div>
-          <h1 className="rm-title">{projetos.length} projetos</h1>
-          <p className="muted">Onde cada um está e quando cada um andou.</p>
-        </div>
-        <div className="ag-tabs" style={{ display: 'flex', gap: 6 }}>
+      <CabecalhoPagina eyebrow="Panorama" titulo="Onde cada projeto está" resumo={`${projetos.length} projetos, e quando cada um andou.`}>
+        <div className="ag-tabs">
           <button className={'proj-tab' + (visao === 'quadro' ? ' active' : '')} onClick={() => setVisao('quadro')}>Quadro</button>
           <button className={'proj-tab' + (visao === 'tarefas' ? ' active' : '')} onClick={() => setVisao('tarefas')}>Tarefas</button>
           <button className={'proj-tab' + (visao === 'ano' ? ' active' : '')} onClick={() => setVisao('ano')}>Linha do ano</button>
         </div>
-      </div>
+      </CabecalhoPagina>
       {visao === 'quadro' && <Quadro projetos={projetos} onOpen={onOpen} />}
       {visao === 'tarefas' && <Tarefas projetos={projetos} onOpen={onOpen} onIndex={onIndex} />}
       {visao === 'ano' && <LinhaDoAno projetos={projetos} onOpen={onOpen} />}

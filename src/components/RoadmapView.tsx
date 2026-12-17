@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { Note } from '../types';
+import { CabecalhoPagina } from './CabecalhoPagina';
 
 interface Props {
   notes: Note[];
@@ -45,18 +46,18 @@ export function RoadmapView({ notes, onOpen, onProgress }: Props) {
   const nextNote = nextTrack ? notes.find((n) => n.id === nextTrack.currentId) : undefined;
 
   return (
-    <div className="pad-scroll">
-      <div className="rm-hero">
-        <div>
-          <div className="eyebrow-mono">Roadmap de estudo</div>
-          <h1 className="rm-title">Sua trilha de conhecimento</h1>
-          <p className="muted">Clique no número de cada marco pra avançar: a fazer → estudando → revisar → dominado. A meta é ver tudo verde.</p>
-        </div>
-        <div className="rm-ring" style={{ ['--p' as any]: overallPct }}>
-          <div className="rm-ring-num">{overallPct}%</div>
-          <div className="rm-ring-sub">{totalDone}/{totalMil}</div>
-        </div>
-      </div>
+    <div className="pad-scroll pagina-painel">
+      <CabecalhoPagina
+        eyebrow="Roadmap"
+        titulo="Sua trilha de conhecimento"
+        resumo="Clique no número de cada marco para avançar: a fazer → estudando → revisar → dominado."
+        lado={
+          <div className="rm-ring" style={{ ['--p' as any]: overallPct }}>
+            <div className="rm-ring-num">{overallPct}%</div>
+            <div className="rm-ring-sub">{totalDone}/{totalMil}</div>
+          </div>
+        }
+      />
 
       {nextNote && (
         <div className="rm-next">

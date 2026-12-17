@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import type { Financeiro, Note } from '../types';
+import { CabecalhoPagina } from './CabecalhoPagina';
 import { brl } from '../lib/financeiro';
 
 interface Props {
@@ -126,14 +127,17 @@ export function ClientesView({ notes, financeiro, onOpen }: Props) {
   return (
     <div className="pad-scroll">
       <div className="cl-page">
-        <header className="cl-topo">
-          <div className="eyebrow-mono">Captação</div>
-          <h1 className="rm-title">De onde vem o trabalho</h1>
-          <p className="muted small">
-            {clientes.length} clientes · {brl(total)} recebidos de freela desde que a Métis registra (sem o salário).
-            {aConfirmar > 0 && <> {aConfirmar} com origem a confirmar.</>} A fonte é a nota Clientes, em 04-NEGOCIO.
-          </p>
-        </header>
+        <CabecalhoPagina
+          eyebrow="Clientes"
+          titulo="De onde vem o trabalho"
+          resumo={`${clientes.length} clientes · ${brl(total)} recebidos de freela`}
+          maisOpcoes={
+            <p>
+              Recebido de freela desde que a Métis registra (sem o salário).
+              {aConfirmar > 0 && <> {aConfirmar} com origem a confirmar.</>} A fonte é a nota Clientes, em 04-NEGOCIO.
+            </p>
+          }
+        />
 
         <div className="cl-canais">
           {porCanal.map((ca) => (

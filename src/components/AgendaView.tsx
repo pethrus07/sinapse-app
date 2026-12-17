@@ -5,6 +5,7 @@ import {
   corDaFrente, labelDaFrente, ymd, parseYmd, hojeYmd, addDays, ROTULO_SEMANA,
   inicioDaSemana, expandir, proximos, diasEntre, rotuloRelativo, dataCurta,
 } from '../lib/agenda';
+import { CabecalhoPagina } from './CabecalhoPagina';
 
 interface Props {
   agenda: Agenda;
@@ -88,16 +89,17 @@ export function AgendaView({ agenda, notes, onOpen, onCriarDaily }: Props) {
 
   return (
     <div className="pad-scroll">
-      <div className="ag-hero">
-        <div>
-          <div className="eyebrow-mono">Agenda</div>
-          <h1 className="rm-title">O calendário da rotina</h1>
-          <p className="muted">
+      <CabecalhoPagina
+        eyebrow="Agenda"
+        titulo="O calendário da rotina"
+        maisOpcoes={
+          <p>
             Vem de <button className="linkbtn" onClick={() => abrir(agenda.fonte)}>AGENDA.md</button>{' '}
             no vault: {agenda.blocos.length} blocos fixos, {agenda.semanal.length} semanais,{' '}
             {agenda.mensal.length} mensais e {agenda.datas.length} datas.
           </p>
-        </div>
+        }
+      >
         <div className="ag-tabs">
           {(['semana', 'mes', 'painel'] as Aba[]).map((a) => (
             <button key={a} className={'proj-tab' + (aba === a ? ' active' : '')} onClick={() => setAba(a)}>
@@ -105,7 +107,7 @@ export function AgendaView({ agenda, notes, onOpen, onCriarDaily }: Props) {
             </button>
           ))}
         </div>
-      </div>
+      </CabecalhoPagina>
 
       {/* ============ SEMANA ============ */}
       {aba === 'semana' && (

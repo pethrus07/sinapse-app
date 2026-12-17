@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import type { Note } from '../types';
 import { areaLabel, colorForArea } from '../lib/colors';
 import { STATUS_META, STATUS_ORDER } from './ProjectsView';
+import { CabecalhoPagina } from './CabecalhoPagina';
 
 interface Props {
   area: string;
@@ -52,14 +53,12 @@ export function AreaView({ area, notes, onOpen }: Props) {
   return (
     <div className="pad-scroll">
       <div className="area-page">
-        <header className="area-topo" style={{ borderColor: cor }}>
-          <div className="eyebrow-mono" style={{ color: cor }}>Área</div>
-          <h1 className="rm-title">{areaLabel(area)}</h1>
-          <p className="muted small">
-            {notes.length} {notes.length === 1 ? 'nota' : 'notas'}
-            {andando ? ` · ${andando} em andamento` : ''}
-          </p>
-        </header>
+        <CabecalhoPagina
+          eyebrow="Área"
+          corEyebrow={cor}
+          titulo={areaLabel(area)}
+          resumo={`${notes.length} ${notes.length === 1 ? 'nota' : 'notas'}${andando ? ` · ${andando} em andamento` : ''}`}
+        />
 
         {grupos.length > 1 && (
           <div className="area-filtros">

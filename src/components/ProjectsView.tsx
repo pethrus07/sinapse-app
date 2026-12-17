@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import type { Note } from '../types';
+import { CabecalhoPagina } from './CabecalhoPagina';
 
 interface Props {
   notes: Note[];
@@ -44,14 +45,12 @@ export function ProjectsView({ notes, onOpen }: Props) {
     .reduce((s, g) => s + g.items.length, 0);
 
   return (
-    <div className="pad-scroll">
-      <div className="rm-hero">
-        <div>
-          <div className="eyebrow-mono">Projetos</div>
-          <h1 className="rm-title">{total} projetos no radar</h1>
-          <p className="muted">{prod} em produção · {vivos} ativos ou aguardando · o resto em ideia, pausado ou encerrado.</p>
-        </div>
-      </div>
+    <div className="pad-scroll pagina-painel">
+      <CabecalhoPagina
+        eyebrow="Projetos"
+        titulo="O que está no radar"
+        resumo={`${prod} em produção · ${vivos} ativos ou aguardando · ${total} no total`}
+      />
 
       {groups.map((g) => {
         const meta = STATUS_META[g.status] || { label: g.status || 'sem status', cls: 'st-none' };

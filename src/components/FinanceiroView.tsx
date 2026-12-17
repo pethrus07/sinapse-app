@@ -9,6 +9,7 @@ import { focoPadrao } from '../lib/financeiroModelo';
 import { MetisFluxo } from './MetisFluxo';
 import { MetisEntradas, MetisGastos, MetisPatrimonio, MetisPlano, MetisPronoia, MetisVisao, SeletorMes } from './MetisPaginas';
 import { FilaClassificar } from './FinanceiroAnalises';
+import { CabecalhoPagina } from './CabecalhoPagina';
 
 // Métis: o módulo financeiro do Sinapse (por dentro segue "financeiro": rota, pasta e formato).
 // Abas no topo, cada uma com rota própria (#/financeiro/<aba>): Visão, Gastos, Entradas, Fluxo,
@@ -139,10 +140,9 @@ export function FinanceiroView({ financeiro, notes, onOpen, onLancar, onAcao, on
 
   const props = { financeiro, hoje, foco };
   return (
-    <div className="pad-scroll metis">
+    <div className="pad-scroll pagina-painel metis">
       <div className="mt-topo">
-        <div className="eyebrow-mono">Métis{aba !== 'visao' ? ` › ${info.rotulo}` : ''}</div>
-        <h1 className="rm-title">{info.titulo}</h1>
+        <CabecalhoPagina eyebrow={`Métis${aba !== 'visao' ? ` › ${info.rotulo}` : ''}`} titulo={info.titulo} />
         <nav className="mt-abas" role="tablist" aria-label="Páginas da Métis">
           {ABAS.map((a) => (
             <button key={a.aba} role="tab" aria-selected={aba === a.aba} className={'proj-tab' + (aba === a.aba ? ' active' : '')}

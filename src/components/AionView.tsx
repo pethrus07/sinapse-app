@@ -9,6 +9,7 @@ import { PorqueProvider } from './AionPorque';
 import {
   AionAtivo, AionCarteira, AionEconomia, AionEstudo, AionMetas, AionObservacao, AionPorques, AionRegra, AionSimular, SemMercado, TELAS_AION, type TelaAion,
 } from './AionPaginas';
+import { CabecalhoPagina } from './CabecalhoPagina';
 
 interface Props {
   aion: Aion;
@@ -65,10 +66,9 @@ export function AionView({ aion, financeiro, onSalvar, onOpen }: Props) {
   const props = { aion, financeiro, hoje };
   return (
     <PorqueProvider aion={aion} hoje={hoje} onEstudar={onEstudar}>
-      <div className="pad-scroll metis aion">
+      <div className="pad-scroll pagina-painel metis aion">
         <div className="mt-topo">
-          <div className="eyebrow-mono">Aion{tela !== 'carteira' ? ` › ${info.rotulo}` : ''}</div>
-          <h1 className="rm-title">{info.titulo}</h1>
+          <CabecalhoPagina eyebrow={`Aion${tela !== 'carteira' ? ` › ${info.rotulo}` : ''}`} titulo={info.titulo} />
           <nav className="mt-abas" role="tablist" aria-label="Telas do Aion">
             {TELAS_AION.map((t) => (
               <button key={t.tela} role="tab" aria-selected={tela === t.tela} className={'proj-tab' + (tela === t.tela ? ' active' : '')} onClick={() => irPara(t.tela)}>{t.rotulo}</button>
